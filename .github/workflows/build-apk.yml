@@ -1,10 +1,11 @@
 name: Build NexGrab APK
 
-# Naya version: app/pubspec.yaml mein version badlo, phir "vX.Y.Z" tag push karo
+# Naya version: app/pubspec.yaml mein version badlo aur main par push karo
 # (ya Actions tab se "Run workflow" dabao). APK khud Releases mein aa jayegi.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['app/**', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:
