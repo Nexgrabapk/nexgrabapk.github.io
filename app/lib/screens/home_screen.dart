@@ -1,0 +1,322 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../services/api.dart';
+import '../services/downloads.dart';
+import '../services/settings.dart';
+import '../theme.dart';
+
+class HomeScreen extends StatefulWidget {
+  final VoidCallback onStarted;
+  const HomeScreen({super.key, required this.onStarted});
+
+  @override
+  State<HomeScreen> createState() => HomeScreenState();
+}
+
+class HomeScreenState extends State<HomeScreen> {
+  final _ctrl = TextEditingController();
+  bool _loading = false;
+  String _error = '';
+  VideoInfo? _info;
+  String _selected = 'best';
+
+  /// Share se aaya link yahan aata hai.
+  void setLink(String text) {
+    final url = Api.extractUrl(text) ?? text.trim();
+    _ctrl.text = url;
+    _fetch();
+  }
+
+  Future<void> _paste() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = d?.text ?? '';
+    if (t.trim().isEmpty) {
+      _snack('Clipboard khali hai');
+      return;
+    }
+    setLink(t);
+  }
+
+  Future<void> _fetch() async {
+    final url = Api.extractUrl(_ctrl.text) ?? '';
+    if (url.isEmpty) {
+      setState(() => _error = 'Sahi link paste karein (https:// se shuru)');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _loading = true;
+      _error = '';
+      _info = null;
+    });
+    try {
+      final info = await Api.fetchInfo(url);
+      final pref = Settings.defaultQuality;
+      setState(() {
+        _info = info;
+        _selected = info.qualities.any((q) => q.id == pref) ? pref : info.qualities.first.id;
+      });
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _download() {
+    final info = _info;
+    if (info == null) return;
+    final q = info.qualities.firstWhere((e) => e.id == _selected, orElse: () => info.qualities.first);
+    Downloads.I.start(info, q);
+    _snack('Download shuru: ${q.label}');
+    setState(() {
+      _info = null;
+      _ctrl.clear();
+    });
+    widget.onStarted();
+  }
+
+  void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+      children: [
+        _hero(),
+        const SizedBox(height: 10),
+        NxCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _ctrl,
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => _fetch(),
+                decoration: InputDecoration(
+                  hintText: 'Video ka link yahan paste karein',
+                  prefixIcon: const Icon(Icons.link_rounded, color: NX.cyan),
+                  suffixIcon: _ctrl.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => setState(() {
+                            _ctrl.clear();
+                            _info = null;
+                            _error = '';
+                          }),
+                        ),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                        side: BorderSide(color: NX.cyan.withValues(alpha: 0.5)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: _loading ? null : _paste,
+                      icon: const Icon(Icons.content_paste_rounded, size: 18),
+                      label: const Text('Paste'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: NxButton(
+                      label: 'Grab',
+                      icon: Icons.bolt_rounded,
+                      busy: _loading,
+                      onTap: _fetch,
+                    ),
+                  ),
+                ],
+              ),
+              if (_error.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_error, style: const TextStyle(color: NX.red, fontSize: 13)),
+                if (Api.extractUrl(_ctrl.text) != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () => setState(() {
+                        _error = '';
+                        _info = Api.directInfo(Api.extractUrl(_ctrl.text)!);
+                        _selected = 'original';
+                      }),
+                      icon: const Icon(Icons.file_download_outlined, size: 18),
+                      label: const Text('Seedha file download karo'),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        if (_loading) ...[
+          const SizedBox(height: 10),
+          const NxCard(
+            child: Row(
+              children: [
+                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                SizedBox(width: 10),
+                Expanded(child: Text('Video ki details nikal raha hoon...', style: TextStyle(color: NX.muted))),
+              ],
+            ),
+          ),
+        ],
+        if (_info != null) ...[
+          const SizedBox(height: 10),
+          _infoCard(_info!),
+        ],
+        const SizedBox(height: 12),
+        _sites(),
+      ],
+    );
+  }
+
+  Widget _hero() {
+    return Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.asset('assets/logo.png', width: 40, height: 40),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ShaderMask(
+                shaderCallback: (r) => NX.gradient.createShader(r),
+                child: const Text('NexGrab',
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.white, height: 1.1)),
+              ),
+              const Text('Link paste karo, video grab karo',
+                  style: TextStyle(color: NX.muted, fontSize: 12.5)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _infoCard(VideoInfo info) {
+    return NxCard(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 110,
+                  height: 66,
+                  child: info.thumbnail.isEmpty
+                      ? _thumbPlaceholder(info.direct)
+                      : Image.network(
+                          info.thumbnail,
+                          fit: BoxFit.cover,
+                          errorBuilder: (c, e, s) => _thumbPlaceholder(info.direct),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(info.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, height: 1.25)),
+                    const SizedBox(height: 4),
+                    Text(
+                      [info.platform, info.uploader, info.duration].where((e) => e.isNotEmpty).join(' • '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: NX.muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text('Quality', style: TextStyle(color: NX.muted, fontSize: 12)),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: info.qualities.map((q) {
+              final sel = q.id == _selected;
+              return ChoiceChip(
+                label: Text(q.size == null || q.size!.isEmpty ? q.label : '${q.label} • ${q.size}'),
+                selected: sel,
+                visualDensity: VisualDensity.compact,
+                selectedColor: NX.cyan.withValues(alpha: 0.22),
+                side: BorderSide(color: sel ? NX.cyan : Colors.white12),
+                onSelected: (_) => setState(() => _selected = q.id),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          NxButton(label: 'Download', icon: Icons.download_rounded, onTap: _download),
+        ],
+      ),
+    );
+  }
+
+  Widget _thumbPlaceholder(bool direct) => Container(
+        color: NX.card2,
+        child: Icon(direct ? Icons.insert_drive_file_rounded : Icons.play_circle_fill_rounded,
+            color: NX.cyan, size: 30),
+      );
+
+  Widget _sites() {
+    const sites = ['YouTube', 'Instagram', 'Facebook', 'TikTok', 'X', 'Pinterest', 'Vimeo', 'Koi bhi file link'];
+    return NxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Supported', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: sites
+                .map((s) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: NX.card2,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(s, style: const TextStyle(fontSize: 12, color: NX.muted)),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Tip: YouTube/Instagram mein Share → NexGrab chunein, link khud aa jayega. Download ke baad Share button se WhatsApp par bhejein.',
+            style: TextStyle(color: NX.muted, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}

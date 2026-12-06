@@ -1,0 +1,72 @@
+name: Build NexGrab APK
+
+# Naya version: app/pubspec.yaml mein version badlo, phir "vX.Y.Z" tag push karo
+# (ya Actions tab se "Run workflow" dabao). APK khud Releases mein aa jayegi.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Release key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/nexgrab-release.jks
+            printf "storeFile=nexgrab-release.jks\nstorePassword=%s\nkeyAlias=nexgrab\nkeyPassword=%s\n" "$KEY_PASSWORD" "$KEY_PASSWORD" > android/key.properties
+          else
+            echo "::warning::KEYSTORE_B64 secret nahi mila - debug key se sign ho raha hai"
+          fi
+
+      - name: Version
+        id: ver
+        run: echo "v=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
+
+      - run: flutter pub get
+
+      - name: Build APKs
+        run: |
+          flutter build apk --release
+          mv build/app/outputs/flutter-apk/app-release.apk /tmp/NexGrab-v${{ steps.ver.outputs.v }}.apk
+          flutter build apk --release --split-per-abi
+          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk /tmp/NexGrab-v${{ steps.ver.outputs.v }}-arm64.apk
+          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk /tmp/NexGrab-v${{ steps.ver.outputs.v }}-arm32.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: NexGrab v${{ steps.ver.outputs.v }}
+          body: |
+            NexGrab v${{ steps.ver.outputs.v }} (WSNex)
+
+            - **NexGrab-v${{ steps.ver.outputs.v }}-arm64.apk** - zyada tar phones (chhoti file)
+            - **NexGrab-v${{ steps.ver.outputs.v }}.apk** - har phone par chalti hai
+            - arm32 - purane phones
+          files: |
+            /tmp/NexGrab-v${{ steps.ver.outputs.v }}.apk
+            /tmp/NexGrab-v${{ steps.ver.outputs.v }}-arm64.apk
+            /tmp/NexGrab-v${{ steps.ver.outputs.v }}-arm32.apk
+          make_latest: true

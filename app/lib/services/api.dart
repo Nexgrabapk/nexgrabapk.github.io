@@ -1,0 +1,215 @@
+import 'package:dio/dio.dart';
+import '../config.dart';
+import 'settings.dart';
+
+class Quality {
+  final String id; // best, 1080, 720, 480, 360, audio
+  final String label;
+  final String? size;
+  const Quality(this.id, this.label, [this.size]);
+}
+
+class VideoInfo {
+  final String url;
+  final String title;
+  final String thumbnail;
+  final String uploader;
+  final String duration;
+  final String platform;
+  final List<Quality> qualities;
+  final bool direct;
+
+  VideoInfo({
+    required this.url,
+    required this.title,
+    required this.thumbnail,
+    required this.uploader,
+    required this.duration,
+    required this.platform,
+    required this.qualities,
+    this.direct = false,
+  });
+}
+
+class ApiException implements Exception {
+  final String message;
+  ApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+class Api {
+  Api._();
+
+  static final Dio dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 25),
+    receiveTimeout: const Duration(seconds: 90),
+    headers: {'User-Agent': 'NexGrab-Android'},
+  ));
+
+  static const _mediaExt = [
+    '.mp4', '.mkv', '.webm', '.mp3', '.m4a', '.mov', '.avi', '.3gp', '.wav', '.aac', '.flac', '.ogg',
+    '.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.zip', '.rar', '.7z', '.apk', '.exe',
+    '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv', '.iso',
+  ];
+
+  /// Text mein se pehla http(s) link nikalta hai (share text mein aksar extra text hota hai).
+  static String? extractUrl(String text) {
+    final m = RegExp(r'https?://[^\s<>"]+').firstMatch(text);
+    return m?.group(0);
+  }
+
+  static String platformOf(String url) {
+    final u = url.toLowerCase();
+    if (u.contains('youtube.com') || u.contains('youtu.be')) return 'YouTube';
+    if (u.contains('instagram.com')) return 'Instagram';
+    if (u.contains('facebook.com') || u.contains('fb.watch')) return 'Facebook';
+    if (u.contains('tiktok.com')) return 'TikTok';
+    if (u.contains('twitter.com') || u.contains('x.com')) return 'X / Twitter';
+    if (u.contains('pinterest.')) return 'Pinterest';
+    if (u.contains('dailymotion.')) return 'Dailymotion';
+    if (u.contains('vimeo.com')) return 'Vimeo';
+    return 'Web';
+  }
+
+  static bool isDirect(String url) {
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
+    return _mediaExt.any(path.endsWith);
+  }
+
+  static String _err(Object e) {
+    if (e is DioException) {
+      final data = e.response?.data;
+      if (data is Map && data['detail'] != null) return data['detail'].toString();
+      switch (e.type) {
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.receiveTimeout:
+          return 'Server jawab nahi de raha (timeout). Thori der baad try karein.';
+        case DioExceptionType.connectionError:
+          return 'Internet ya server se connection nahi ho saka.';
+        default:
+          final code = e.response?.statusCode;
+          if (code != null) return 'Server error ($code)';
+      }
+    }
+    return e.toString();
+  }
+
+  /// Koi bhi file seedha (server ke baghair) download karne ke liye.
+  static VideoInfo directInfo(String url) {
+    final segs = Uri.tryParse(url)?.pathSegments ?? const <String>[];
+    var name = segs.isNotEmpty && segs.last.isNotEmpty ? segs.last : 'file';
+    try {
+      name = Uri.decodeComponent(name);
+    } catch (_) {}
+    return VideoInfo(
+      url: url,
+      title: name,
+      thumbnail: '',
+      uploader: '',
+      duration: '',
+      platform: 'Direct file',
+      qualities: const [Quality('original', 'Original file')],
+      direct: true,
+    );
+  }
+
+  static Future<VideoInfo> fetchInfo(String url) async {
+    if (isDirect(url)) return directInfo(url);
+    try {
+      final r = await dio.get('${Settings.server}/api/info', queryParameters: {'url': url});
+      final d = r.data is Map ? r.data as Map : <String, dynamic>{};
+      final qs = <Quality>[];
+      final list = d['qualities'];
+      if (list is List) {
+        for (final q in list) {
+          if (q is Map) {
+            qs.add(Quality(
+              q['id'].toString(),
+              (q['label'] ?? q['id']).toString(),
+              q['size']?.toString(),
+            ));
+          }
+        }
+      }
+      if (qs.isEmpty) {
+        qs.addAll(const [Quality('best', 'Best'), Quality('audio', 'MP3 Audio')]);
+      }
+      return VideoInfo(
+        url: url,
+        title: (d['title'] ?? 'Video').toString(),
+        thumbnail: (d['thumbnail'] ?? '').toString(),
+        uploader: (d['uploader'] ?? '').toString(),
+        duration: (d['duration'] ?? '').toString(),
+        platform: (d['platform'] ?? platformOf(url)).toString(),
+        qualities: qs,
+      );
+    } catch (e) {
+      throw ApiException(_err(e));
+    }
+  }
+
+  /// Woh link jahan se file download hogi.
+  static String downloadUrl(String url, String quality) {
+    if (quality == 'original') return url;
+    final q = Uri.encodeQueryComponent(url);
+    return '${Settings.server}/api/download?url=$q&q=$quality';
+  }
+
+  static Future<bool> ping() async {
+    try {
+      final r = await dio.get('${Settings.server}/',
+          options: Options(receiveTimeout: const Duration(seconds: 20)));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// GitHub Releases se latest version:
+  /// {"version":"1.0.2","apk_url":"...","notes":"..."}
+  static Future<Map<String, dynamic>?> latestVersion() async {
+    try {
+      final r = await dio.get(
+        'https://api.github.com/repos/${AppConfig.githubRepo}/releases/latest',
+        options: Options(headers: {'Accept': 'application/vnd.github+json'}),
+      );
+      final d = r.data;
+      if (d is! Map) return null;
+      final tag = (d['tag_name'] ?? '').toString().replaceFirst(RegExp(r'^v'), '');
+      String apk = '';
+      String fallback = '';
+      final assets = d['assets'];
+      if (assets is List) {
+        for (final a in assets) {
+          if (a is! Map) continue;
+          final name = (a['name'] ?? '').toString().toLowerCase();
+          final url = (a['browser_download_url'] ?? '').toString();
+          if (!name.endsWith('.apk')) continue;
+          if (name.contains('arm64')) apk = url;
+          if (!name.contains('arm') && !name.contains('x86')) fallback = url;
+        }
+      }
+      // Universal APK har phone par chalti hai; arm64 wali choti hai.
+      final url = fallback.isNotEmpty ? fallback : apk;
+      return {'version': tag, 'apk_url': url, 'notes': (d['body'] ?? '').toString()};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String errorText(Object e) => _err(e);
+}
+
+/// "1.0.10" > "1.0.9"
+bool isNewer(String remote, String local) {
+  List<int> p(String v) =>
+      v.split(RegExp(r'[.+-]')).map((e) => int.tryParse(e) ?? 0).toList();
+  final a = p(remote), b = p(local);
+  for (var i = 0; i < 3; i++) {
+    final x = i < a.length ? a[i] : 0;
+    final y = i < b.length ? b[i] : 0;
+    if (x != y) return x > y;
+  }
+  return false;
+}
