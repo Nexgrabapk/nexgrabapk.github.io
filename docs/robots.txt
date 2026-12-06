@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://nexgrabapk.github.io/nexgrab-app/sitemap.xml

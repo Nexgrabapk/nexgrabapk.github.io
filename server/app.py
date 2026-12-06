@@ -6,6 +6,10 @@ GET /api/info?url=...      -> title, thumbnail, qualities
 GET /api/download?url=&q=  -> file (best | 1080 | 720 | 480 | 360 | audio)
 GET /api/app/version       -> latest Android app version (version.json)
 
+VPN / Tor: jo video sirf kisi aur mulk mein chalti hai (geo-block), server pehle seedha
+try karta hai, fail ho to Tor network se dobara. .onion links hamesha Tor se jaate hain.
+Tor container ke andar chalta hai (start.sh). Band karna ho to Space secret: TOR=0
+
 Instagram 18+ / login wale videos ke liye: Space ke "Secrets" mein
 COOKIES naam ka secret banao aur usmein NexGrab ke Instagram account ka
 cookies.txt (Netscape format) paste kar do. Cookies sirf server par rehti hain.
@@ -18,13 +22,15 @@ import tempfile
 import time
 from urllib.parse import quote
 
+from urllib.parse import urlparse
+
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="NexGrab API", version=APP_VERSION)
@@ -49,22 +55,57 @@ def cookie_file():
     return path
 
 
-def base_opts():
+TOR_PROXY = os.environ.get("TOR_PROXY", "socks5h://127.0.0.1:9050")
+TOR_ON = os.environ.get("TOR", "1") != "0"
+GEO_WORDS = ("not available in your country", "geo", "region", "your location",
+             "not available in your area", "blocked in your", "403")
+
+
+def is_onion(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host.endswith(".onion")
+
+
+def base_opts(via_tor: bool = False):
     o = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
         "socket_timeout": 30,
         "retries": 3,
+        "geo_bypass": True,
         "http_headers": {"User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"},
     }
     cf = cookie_file()
     if cf:
         o["cookiefile"] = cf
     proxy = os.environ.get("PROXY", "").strip()
-    if proxy:
+    if via_tor and TOR_ON:
+        o["proxy"] = TOR_PROXY
+        o["socket_timeout"] = 90
+    elif proxy:
         o["proxy"] = proxy
     return o
+
+
+def run_ydl(url: str, extra: dict, download: bool):
+    """Pehle seedha; geo-block ho to Tor se dobara. .onion seedha Tor se."""
+    first_tor = is_onion(url)
+    tries = [first_tor] if first_tor else [False, True]
+    last = None
+    for tor in tries:
+        if tor and not TOR_ON:
+            break
+        opts = base_opts(via_tor=tor)
+        opts.update(extra)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                return ydl.extract_info(url, download=download)
+        except Exception as e:  # noqa
+            last = e
+            if not tor and not any(w in str(e).lower() for w in GEO_WORDS):
+                break
+    raise last
 
 
 def platform_of(url: str, extractor: str = "") -> str:
@@ -105,6 +146,8 @@ def clean_error(e: Exception) -> str:
     low = msg.lower()
     if "login" in low or "private" in low or "cookies" in low:
         return "Yeh video private / login wala hai. Server par cookies lagani hongi."
+    if "onion" in low or "socks" in low:
+        return "Tor network se rabta nahi hua, thori der baad try karein."
     if "unsupported url" in low:
         return "Yeh link support nahi hota."
     if "429" in low or "rate" in low:
@@ -114,14 +157,13 @@ def clean_error(e: Exception) -> str:
 
 @app.get("/")
 def root():
-    return {"name": "NexGrab API", "by": "WSNex", "version": APP_VERSION, "status": "online"}
+    return {"name": "NexGrab API", "by": "WSNex", "version": APP_VERSION, "status": "online", "tor": TOR_ON}
 
 
 @app.get("/api/info")
 def info(url: str = Query(..., min_length=8)):
     try:
-        with yt_dlp.YoutubeDL(base_opts()) as ydl:
-            d = ydl.extract_info(url, download=False)
+        d = run_ydl(url, {}, download=False)
     except Exception as e:  # noqa
         raise HTTPException(400, clean_error(e))
     if d.get("_type") == "playlist" and d.get("entries"):
@@ -167,7 +209,7 @@ def safe_name(s: str) -> str:
 @app.get("/api/download")
 def download(url: str = Query(..., min_length=8), q: str = "best"):
     tmp = tempfile.mkdtemp(prefix="nx_")
-    opts = base_opts()
+    opts = {}
     opts["outtmpl"] = os.path.join(tmp, "%(title).80s.%(ext)s")
     if q == "audio":
         opts["format"] = "bestaudio/best"
@@ -179,9 +221,8 @@ def download(url: str = Query(..., min_length=8), q: str = "best"):
         )
         opts["merge_output_format"] = "mp4"
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            d = ydl.extract_info(url, download=True)
-            title = d.get("title") or "video"
+        d = run_ydl(url, opts, download=True)
+        title = d.get("title") or "video"
     except Exception as e:  # noqa
         shutil.rmtree(tmp, ignore_errors=True)
         raise HTTPException(400, clean_error(e))

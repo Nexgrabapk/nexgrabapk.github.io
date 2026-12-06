@@ -72,7 +72,12 @@ class Api {
     return 'Web';
   }
 
+  /// .onion (Tor) links phone se seedha nahi khulte, server Tor se laata hai.
+  static bool isOnion(String url) =>
+      (Uri.tryParse(url)?.host.toLowerCase() ?? '').endsWith('.onion');
+
   static bool isDirect(String url) {
+    if (isOnion(url)) return false;
     final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
     return _mediaExt.any(path.endsWith);
   }
@@ -151,7 +156,7 @@ class Api {
 
   /// Woh link jahan se file download hogi.
   static String downloadUrl(String url, String quality) {
-    if (quality == 'original') return url;
+    if (quality == 'original' && !isOnion(url)) return url;
     final q = Uri.encodeQueryComponent(url);
     return '${Settings.server}/api/download?url=$q&q=$quality';
   }

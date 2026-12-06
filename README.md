@@ -2,6 +2,9 @@
 
 Video downloader by **WSNex** — link paste karo, video grab karo.
 
+## Website
+**https://nexgrabapk.github.io/nexgrab-app/** — online downloader (YouTube, Instagram, TikTok, Facebook, VPN/Tor links)
+
 ## Download
 Latest APK: **[Releases](../../releases/latest)**
 - `NexGrab-vX.Y.Z-arm64.apk` — zyada tar phones (chhoti file)
@@ -16,7 +19,8 @@ Latest APK: **[Releases](../../releases/latest)**
 
 ## Folders
 - `app/` — Flutter Android app
-- `server/` — download server (Hugging Face Space: WSNex/nexgrab-api)
+- `server/` — download server (Hugging Face Space: WSNex/nexgrab-api), Tor ke saath
+- `docs/` — website (GitHub Pages); `python tools/build_site.py` se banti hai
 - `.github/workflows/build-apk.yml` — GitHub khud APK banata hai
 
 ## Naya version
