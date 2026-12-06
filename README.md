@@ -3,7 +3,7 @@
 Video downloader by **WSNex** — link paste karo, video grab karo.
 
 ## Website
-**https://nexgrabapk.github.io/nexgrab-app/** — online downloader (YouTube, Instagram, TikTok, Facebook, VPN/Tor links)
+**https://nexgrabapk.github.io/** — online downloader (YouTube, Instagram, TikTok, Facebook, VPN/Tor links)
 
 ## Download
 Latest APK: **[Releases](../../releases/latest)**

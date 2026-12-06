@@ -1,8 +1,8 @@
 """docs/ (GitHub Pages) ke saare pages yahan se bante hain: python tools/build_site.py"""
 import json, os, datetime
-BASE = "https://nexgrabapk.github.io/nexgrab-app/"
+BASE = "https://nexgrabapk.github.io/"
 OUT = os.path.join(os.path.dirname(__file__), "..", "docs")
-REL = "https://github.com/Nexgrabapk/nexgrab-app/releases/latest"
+REL = "https://github.com/Nexgrabapk/nexgrabapk.github.io/releases/latest"
 TODAY = datetime.date.today().isoformat()
 
 NAV = [("index.html", "Home"), ("youtube-video-downloader.html", "YouTube"),
