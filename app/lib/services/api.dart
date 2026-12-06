@@ -184,12 +184,14 @@ class Api {
       final tag = (d['tag_name'] ?? '').toString().replaceFirst(RegExp(r'^v'), '');
       String apk = '';
       String fallback = '';
+      String exe = '';
       final assets = d['assets'];
       if (assets is List) {
         for (final a in assets) {
           if (a is! Map) continue;
           final name = (a['name'] ?? '').toString().toLowerCase();
           final url = (a['browser_download_url'] ?? '').toString();
+          if (name.endsWith('.exe')) exe = url;
           if (!name.endsWith('.apk')) continue;
           if (name.contains('arm64')) apk = url;
           if (!name.contains('arm') && !name.contains('x86')) fallback = url;
@@ -197,7 +199,12 @@ class Api {
       }
       // Universal APK har phone par chalti hai; arm64 wali choti hai.
       final url = fallback.isNotEmpty ? fallback : apk;
-      return {'version': tag, 'apk_url': url, 'notes': (d['body'] ?? '').toString()};
+      return {
+        'version': tag,
+        'apk_url': url,
+        'exe_url': exe,
+        'notes': (d['body'] ?? '').toString(),
+      };
     } catch (_) {
       return null;
     }

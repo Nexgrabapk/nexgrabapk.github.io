@@ -1,0 +1,6 @@
+body{width:280px;margin:0;padding:12px;background:#0a0b14;color:#e8eaf6;font:14px/1.4 system-ui,Segoe UI,sans-serif}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:17px}.top img{width:28px;height:28px;border-radius:7px}
+input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #2a2e4a;background:#1a1d33;color:#e8eaf6;outline:none}
+input:focus{border-color:#00e5ff}
+button{width:100%;margin-top:8px;height:40px;border:0;border-radius:10px;font-weight:700;color:#fff;cursor:pointer;background:linear-gradient(90deg,#00e5ff,#aa46ff)}
+.tip{color:#8a8fb0;font-size:12px;margin:8px 0 0}

@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
 
 import '../config.dart';
 import '../services/api.dart';
 import '../services/downloads.dart';
+import '../services/extension_export.dart';
 import '../services/settings.dart';
 import '../services/updater.dart';
 import '../theme.dart';
@@ -134,6 +139,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        if (!Platform.isAndroid && !Platform.isIOS) ...[
+          const SizedBox(height: 10),
+          _title('Browser Extension (Chrome / Edge)'),
+          NxCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'YouTube, Instagram, TikTok par "⬇ NexGrab" button. Extension ki files aap ke PC par aa jayengi, phir 4 steps mein browser mein add ho jati hai.',
+                  style: TextStyle(color: NX.muted, fontSize: 12.5),
+                ),
+                const SizedBox(height: 8),
+                NxButton(
+                  label: 'Downloads folder mein rakho',
+                  icon: Icons.extension_rounded,
+                  onTap: () => _exportExt(false),
+                ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(40),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () => _exportExt(true),
+                  icon: const Icon(Icons.folder_open_rounded, size: 18),
+                  label: const Text('Jagah khud chuno'),
+                ),
+                TextButton(onPressed: () => _guide(null), child: const Text('Guide dekho')),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         _title('App'),
         NxCard(
@@ -163,6 +200,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _exportExt(bool ask) async {
+    try {
+      final path = await ExtensionExport.export(askFolder: ask);
+      if (path == null || !mounted) return;
+      _guide(path);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Extension save nahi hui: $e')));
+      }
+    }
+  }
+
+  void _guide(String? path) {
+    const steps = [
+      'Chrome mein address bar par likho: chrome://extensions  (Edge: edge://extensions)',
+      'Upar right side "Developer mode" ON karo.',
+      '"Load unpacked" dabao.',
+      'NexGrab-Extension folder chuno (jis mein manifest.json hai) aur Select Folder.',
+      'Ho gaya! Video page par neeche "⬇ NexGrab" button aayega. Link par right-click bhi kaam karta hai.',
+    ];
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: NX.card,
+        title: Text(path == null ? 'Extension kaise add karein' : 'Extension save ho gayi ✓'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (path != null) ...[
+                const Text('Folder:', style: TextStyle(color: NX.muted, fontSize: 12)),
+                SelectableText(path, style: const TextStyle(fontSize: 12.5)),
+                const SizedBox(height: 10),
+              ],
+              for (var i = 0; i < steps.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('${i + 1}. ${steps[i]}', style: const TextStyle(fontSize: 13)),
+                ),
+              const Text('Note: yeh folder delete na karna, warna extension band ho jayegi.',
+                  style: TextStyle(color: NX.muted, fontSize: 12)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Clipboard.setData(const ClipboardData(text: 'chrome://extensions')),
+            child: const Text('chrome://extensions copy'),
+          ),
+          if (path != null)
+            TextButton(onPressed: () => OpenFilex.open(path), child: const Text('Folder kholo')),
+          FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Theek hai')),
+        ],
+      ),
     );
   }
 

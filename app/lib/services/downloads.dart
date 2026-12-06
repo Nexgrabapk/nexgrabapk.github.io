@@ -136,8 +136,12 @@ class Downloads extends ChangeNotifier {
         return f;
       }
     }
-    final docs = await getApplicationDocumentsDirectory();
-    final d = Directory('${docs.path}/NexGrab');
+    Directory? base;
+    try {
+      base = await getDownloadsDirectory();
+    } catch (_) {}
+    base ??= await getApplicationDocumentsDirectory();
+    final d = Directory('${base.path}${Platform.pathSeparator}NexGrab');
     if (!await d.exists()) await d.create(recursive: true);
     return d;
   }

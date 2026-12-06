@@ -3,11 +3,13 @@ import json, os, datetime
 BASE = "https://nexgrabapk.github.io/"
 OUT = os.path.join(os.path.dirname(__file__), "..", "docs")
 REL = "https://github.com/Nexgrabapk/nexgrabapk.github.io/releases/latest"
+DL = REL + "/download/"
 TODAY = datetime.date.today().isoformat()
 
 NAV = [("index.html", "Home"), ("youtube-video-downloader.html", "YouTube"),
        ("instagram-reels-downloader.html", "Instagram"), ("tiktok-video-downloader.html", "TikTok"),
-       ("facebook-video-downloader.html", "Facebook"), ("download-app.html", "App"), ("faq.html", "FAQ")]
+       ("facebook-video-downloader.html", "Facebook"), ("downloads.html", "⬇ Downloads"),
+       ("extension-guide.html", "Guide"), ("faq.html", "FAQ")]
 
 PAGES = [
  dict(file="index.html", h1="Free Online <b>Video Downloader</b>",
@@ -22,7 +24,7 @@ PAGES = [
 <div class="box"><h3>⚡ Tez aur HD</h3><p>1080p tak video aur 192 kbps MP3 audio.</p></div>
 <div class="box"><h3>🌍 VPN wali videos</h3><p>Jo video sirf kisi aur mulk mein chalti hai, uska link bhi kaam karta hai. Aap ko VPN on nahi karna.</p></div>
 <div class="box"><h3>🧅 Tor / .onion links</h3><p>Tor Browser wala .onion video link bhi seedha paste karein, NexGrab khud Tor se laata hai.</p></div>
-<div class="box"><h3>📱 Android App</h3><p>Share → NexGrab, aur file WhatsApp par seedha share karein.</p></div>
+<div class="box"><h3>📱 App + 💻 PC + 🧩 Extension</h3><p>Android app, Windows app aur Chrome/Edge extension: <a href="downloads.html">Downloads</a>.</p></div>
 </div>
 <h2>Kaise download karein (3 steps)</h2>
 <ol><li>Video app ya website mein <b>Share → Copy link</b> karein.</li><li>Upar box mein link paste kar ke <b>Grab</b> dabayein.</li><li>Quality chun kar <b>Download</b> karein.</li></ol>
@@ -92,18 +94,49 @@ PAGES = [
 <p>.onion link ke liye Tor Browser kholne ki zaroorat nahi. Link yahan paste karein, NexGrab server Tor se file laa kar aap ko normal download de deta hai. Tor slow hota hai, is liye thora intezar karein.</p>
 <p><b>Note:</b> sirf woh content download karein jis ka aap ko haq ho. Ghair-qanooni content ke liye NexGrab use na karein.</p>
 """, faq=[("Mujhe VPN on rakhna hoga?","Nahi, VPN band kar ke link paste karein."),("Tor link mein zyada time kyun?","Tor network kai servers se guzarta hai, is liye slow hota hai.")]),
- dict(file="download-app.html", h1="NexGrab <b>Android App</b>",
-  title="Download NexGrab APK - Free Video Downloader App for Android",
-  desc="Get the NexGrab Android app: share links directly from YouTube, Instagram and TikTok, download in HD and share files to WhatsApp. Free APK with in-app updates.",
-  kw="video downloader apk, nexgrab apk, video downloader app android, youtube downloader apk, instagram downloader app",
-  sub="Share → NexGrab. Download ke baad WhatsApp par seedha share.",
+ dict(file="downloads.html", h1="NexGrab <b>Downloads</b>",
+  title="Download NexGrab - Android APK, Windows PC App & Browser Extension (Free)",
+  desc="Download NexGrab free: Android APK, Windows PC app (setup .exe) and Chrome / Edge browser extension. One-click video downloader with in-app updates.",
+  kw="nexgrab apk, video downloader apk, video downloader for pc, video downloader windows, video downloader extension chrome, youtube downloader extension, edge video downloader extension",
+  sub="Teeno free: phone ke liye APK, PC ke liye Setup, aur browser extension.",
   body=f"""
-<div class="apps"><a class="btn" style="display:inline-flex;align-items:center" href="{REL}">⬇ Download APK (latest)</a></div>
-<h2>Kaunsi APK lein?</h2>
-<ul><li><b>NexGrab-…-arm64.apk</b>: zyada tar naye phones, chhoti file.</li><li><b>NexGrab-….apk</b>: har phone par chalti hai.</li><li><b>arm32</b>: purane phones.</li></ul>
-<h2>Install kaise karein</h2>
-<ol><li>APK download karein.</li><li>Kholein, aur "Install unknown apps" ki ijazat dein.</li><li>Install. Naya version aane par app khud <b>Update</b> dikhayegi.</li></ol>
-""", faq=[]),
+<div class="dl">
+<div class="dlc"><h3><span class="ic">📱</span> Android App</h3><p>Share → NexGrab, HD download, WhatsApp par seedha share. Android 7+.</p>
+<a class="btn" href="{DL}NexGrab-Android-arm64.apk">⬇ APK Download (18 MB)</a>
+<a class="alt" href="{DL}NexGrab-Android.apk">Purana / doosra phone? Universal APK</a></div>
+<div class="dlc"><h3><span class="ic">💻</span> Windows PC</h3><p>Windows 10 / 11 app. Setup chalao, Next → Install. Andar se extension bhi mil jati hai.</p>
+<a class="btn" href="{DL}NexGrab-Windows-Setup.exe">⬇ Setup .exe</a>
+<a class="alt" href="extension-guide.html">PC app se extension kaise lein?</a></div>
+<div class="dlc"><h3><span class="ic">🧩</span> Browser Extension</h3><p>Chrome / Edge: YouTube, Instagram, TikTok par "⬇ NexGrab" button.</p>
+<a class="btn" href="{DL}NexGrab-Extension.zip">⬇ Extension (.zip)</a>
+<a class="alt" href="extension-guide.html">Install guide (4 steps)</a></div>
+</div>
+<h2>Android APK kaise install karein</h2>
+<ol><li>Upar se APK download karein.</li><li>Kholein, "Install unknown apps" ki ijazat dein.</li><li>Install. Naya version aane par app khud <b>Update</b> dikhayegi.</li></ol>
+<h2>Windows app kaise install karein</h2>
+<ol><li>Setup .exe download kar ke chalayein.</li><li>Windows "Unknown publisher" dikhaye to <b>More info → Run anyway</b>.</li><li>Next → Install. Desktop par NexGrab icon aa jayega.</li></ol>
+<p class="small">Sab files GitHub Releases se aati hain. Purane versions: <a href="{REL}">Releases</a>.</p>
+""", faq=[("APK kaunsi lun?","Zyada tar phones ke liye pehli wali (arm64). Agar install na ho to Universal APK lein."),
+          ("Windows 'Unknown publisher' kyun?","App abhi paid code-signing certificate ke baghair hai. More info → Run anyway dabayein.")]),
+ dict(file="extension-guide.html", h1="Extension <b>Install Guide</b>",
+  title="How to Install NexGrab Extension in Chrome & Edge - Step by Step Guide",
+  desc="Step-by-step guide to add the NexGrab video downloader extension to Chrome or Microsoft Edge, from the PC app or the zip file.",
+  kw="install chrome extension manually, load unpacked extension, video downloader extension install, edge extension install guide",
+  sub="Chrome ya Edge mein NexGrab extension 4 steps mein.",
+  body=f"""
+<h2>Tareeqa 1: PC app se (sab se aasaan)</h2>
+<ol><li><a href="downloads.html">NexGrab Windows app</a> install kar ke kholein.</li><li><b>Settings → Browser Extension</b> mein <b>"Downloads folder mein rakho"</b> dabayein, ya <b>"Jagah khud chuno"</b> se apna folder chunein.</li><li>Extension ka folder <b>NexGrab-Extension</b> ban jayega, aur app saath mein guide dikhayegi.</li></ol>
+<h2>Tareeqa 2: zip file se</h2>
+<ol><li><a href="{DL}NexGrab-Extension.zip">NexGrab-Extension.zip</a> download karein.</li><li>Zip par right-click → <b>Extract All</b>.</li></ol>
+<h2>Browser mein add karein (dono tareeqon ke baad)</h2>
+<div class="steps">
+<div class="st"><b>1</b><p>Address bar mein likhein: <code>chrome://extensions</code><br>(Edge: <code>edge://extensions</code>)</p></div>
+<div class="st"><b>2</b><p>Upar right side <b>Developer mode</b> ON karein.</p></div>
+<div class="st"><b>3</b><p><b>Load unpacked</b> dabayein aur <b>NexGrab-Extension</b> folder chunein (jis mein manifest.json hai).</p></div>
+<div class="st"><b>4</b><p>Ho gaya! Video page par neeche <b>⬇ NexGrab</b> button, aur kisi link par right-click → <b>NexGrab se download karo</b>.</p></div>
+</div>
+<p class="small">Extension ka folder delete na karein, warna browser extension band kar dega.</p>
+""", faq=[("Developer mode safe hai?","Haan, is se sirf aap apni chuni hui extension load kar sakte hain."),("Chrome Web Store par kab aayegi?","Jald. Tab tak yeh tareeqa bilkul theek kaam karta hai.")]),
  dict(file="faq.html", h1="Aksar <b>Sawal</b> (FAQ)",
   title="NexGrab FAQ - Video Download Help, Formats, Safety",
   desc="Answers about NexGrab video downloader: supported sites, quality, MP3, VPN and Tor links, Android app, safety and privacy.",
@@ -114,7 +147,8 @@ PAGES = [
    ("Download start nahi ho raha?","Server pehle video tayyar karta hai. Lambi video mein 1-2 minute lag sakte hain. Server so raha ho to pehli dafa 1 minute zyada lagta hai."),
    ("Kya copyright wali video download kar sakte hain?","Sirf apni ya ijazat wali videos, ya personal use ke liye jahan qanoon ijazat de. Doosron ka content dobara upload na karein."),
    ("Private videos?","Private / login wali videos support nahi hotin."),
-   ("VPN aur Tor links?","Haan, dekhein: VPN & Tor page.")]),
+   ("VPN aur Tor links?","Haan, dekhein: VPN & Tor page."),
+   ("PC aur extension?","Downloads page par Windows Setup aur Chrome/Edge extension, aur Guide page par install ka tareeqa.")]),
 ]
 EXTRA_NAV = [("twitter-video-downloader.html","X / Twitter"),("vpn-tor-video-downloader.html","VPN & Tor links")]
 
@@ -122,6 +156,8 @@ TOOL = """<div class="box"><div class="row"><input id="url" type="url" inputmode
 <button class="btn ghost" id="paste" type="button">Paste</button><button class="btn" id="go" type="button">Grab ⚡</button></div>
 <div id="msg" class="msg"></div>
 <div id="result" class="result"><img id="thumb" alt="" loading="lazy"><div><h3 id="title"></h3><div id="meta" class="meta"></div><div id="q" class="q"></div></div></div></div>"""
+
+CTA = """<div class="cta"><a href="downloads.html">📱 Android APK</a><a href="downloads.html">💻 Windows PC</a><a href="extension-guide.html">🧩 Browser Extension</a></div>"""
 
 def page(p):
     url = BASE + ("" if p["file"] == "index.html" else p["file"])
@@ -139,7 +175,7 @@ def page(p):
         ld.append({"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
             {"@type": "ListItem", "position": 1, "name": "NexGrab", "item": BASE},
             {"@type": "ListItem", "position": 2, "name": p["title"].split(" - ")[0], "item": url}]})
-    show_tool = p["file"] not in ("download-app.html", "faq.html")
+    show_tool = p["file"] not in ("downloads.html", "extension-guide.html", "faq.html", "privacy.html")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -167,11 +203,12 @@ def page(p):
 <main class="wrap">
 <section class="hero"><h1>{p['h1']}</h1><p class="sub">{p['sub']}</p></section>
 {TOOL if show_tool else ''}
+{CTA if p['file']=='index.html' else ''}
 <div class="tags">{tags}</div>
 {p['body']}
 {('<h2>Sawal / FAQ</h2>' + faqh) if faqh and p['file']!='faq.html' else faqh}
 </main>
-<footer><div class="wrap">© NexGrab by WSNex · <a href="faq.html">FAQ</a> · <a href="download-app.html">Android App</a> · <a href="privacy.html">Privacy</a><br>NexGrab koi video store nahi karta. Sirf apne haq wala content download karein.</div></footer>
+<footer><div class="wrap">© NexGrab by WSNex · <a href="faq.html">FAQ</a> · <a href="downloads.html">Downloads</a> · <a href="extension-guide.html">Extension Guide</a> · <a href="privacy.html">Privacy</a><br>NexGrab koi video store nahi karta. Sirf apne haq wala content download karein.</div></footer>
 {'<script src="assets/app.js" defer></script>' if show_tool else ''}
 </body>
 </html>
@@ -201,5 +238,6 @@ json.dump({"name": "NexGrab - Video Downloader", "short_name": "NexGrab", "start
                      {"src": "assets/logo-512.png", "sizes": "512x512", "type": "image/png"}]},
           open(os.path.join(OUT, "manifest.webmanifest"), "w"), indent=1)
 open(os.path.join(OUT, ".nojekyll"), "w").write("")
+open(os.path.join(OUT, "download-app.html"), "w").write('<!DOCTYPE html><meta charset="utf-8"><link rel="canonical" href="'+BASE+'downloads.html"><meta http-equiv="refresh" content="0;url=downloads.html"><title>NexGrab Downloads</title><a href="downloads.html">Downloads</a>')
 open(os.path.join(OUT, "404.html"), "w").write('<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./"><title>NexGrab</title><a href="./">NexGrab</a>')
 print("pages:", len(all_pages))

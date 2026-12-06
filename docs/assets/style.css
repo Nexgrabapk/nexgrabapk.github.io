@@ -39,3 +39,17 @@ summary{cursor:pointer;font-weight:600}details p{margin-top:6px}
 .apps{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 footer{border-top:1px solid #ffffff10;margin-top:20px;padding:14px 0;color:var(--muted);font-size:13px;text-align:center}
 @media(max-width:560px){h1{font-size:23px}.row{flex-wrap:wrap}.row input{flex-basis:100%}.row .btn{flex:1}.result img{width:110px;height:66px}header .wrap{flex-wrap:wrap;height:auto;padding-top:6px;padding-bottom:4px}nav{margin-left:0;width:100%;flex-wrap:nowrap;overflow-x:auto;gap:14px;font-size:13.5px;padding-bottom:4px;scrollbar-width:none}nav::-webkit-scrollbar{display:none}nav a{white-space:nowrap}.hero{padding-top:14px}}
+.hero{position:relative}.hero:before{content:"";position:absolute;inset:-30px 10% auto;height:160px;background:radial-gradient(closest-side,#00e5ff26,transparent),radial-gradient(closest-side at 70% 50%,#aa46ff22,transparent);z-index:-1;filter:blur(10px)}
+.cta{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:4px 0}
+.cta a{background:var(--card);border:1px solid #ffffff14;border-radius:12px;padding:8px 12px;font-weight:600;font-size:14px;color:var(--text)}
+.cta a:hover{border-color:var(--cyan);text-decoration:none}
+.dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:8px 0}
+.dlc{background:var(--card);border:1px solid #ffffff10;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.dlc h3 .ic{font-size:22px;margin-right:4px}.dlc h3{margin:2px 0 0}.dlc p{font-size:13.5px;flex:1}
+.dlc .btn{display:flex;align-items:center;justify-content:center;text-decoration:none}
+.dlc .alt{font-size:12.5px;text-align:center}
+.steps{display:grid;gap:8px;margin:6px 0}
+.st{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid #ffffff10;border-radius:12px;padding:10px 12px}
+.st>b{flex:0 0 28px;height:28px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--cyan),var(--violet));color:#fff}
+code{background:var(--card2);padding:1px 6px;border-radius:6px;color:var(--cyan)}
+.small{font-size:12.5px;color:var(--muted);margin-top:8px}

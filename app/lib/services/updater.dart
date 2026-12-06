@@ -22,7 +22,9 @@ class Updater {
       return;
     }
     final remote = (info['version'] ?? '').toString();
-    final apk = (info['apk_url'] ?? '').toString();
+    final apk = Platform.isAndroid
+        ? (info['apk_url'] ?? '').toString()
+        : (info['exe_url'] ?? '').toString();
     if (remote.isEmpty || !isNewer(remote, AppConfig.appVersion) || apk.isEmpty) {
       if (!silent) _snack(context, 'Aap latest version (${AppConfig.appVersion}) use kar rahe hain.');
       return;
@@ -76,7 +78,8 @@ class Updater {
     );
     try {
       final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/NexGrab-$ver.apk';
+      final ext = Platform.isAndroid ? 'apk' : 'exe';
+      final path = '${dir.path}${Platform.pathSeparator}NexGrab-$ver.$ext';
       final f = File(path);
       if (await f.exists()) await f.delete();
       await Api.dio.download(
@@ -87,7 +90,9 @@ class Updater {
         onReceiveProgress: (r, t) => progress.value = t > 0 ? r / t : null,
       );
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      final res = await OpenFilex.open(path, type: 'application/vnd.android.package-archive');
+      final res = Platform.isAndroid
+          ? await OpenFilex.open(path, type: 'application/vnd.android.package-archive')
+          : await OpenFilex.open(path);
       if (res.type != ResultType.done && context.mounted) {
         _snack(context, 'Install nahi khul saka: ${res.message}');
       }
