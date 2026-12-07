@@ -17,7 +17,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.wsnex.nexgrab"
+        applicationId = "com.wsnex.nexgrab.app"
         minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
