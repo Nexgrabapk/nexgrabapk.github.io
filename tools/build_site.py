@@ -101,10 +101,10 @@ PAGES = [
   sub="Teeno free: phone ke liye APK, PC ke liye Setup, aur browser extension.",
   body=f"""
 <div class="dl">
-<div class="dlc"><h3><span class="ic">📱</span> Android App</h3><p>Share → NexGrab, HD download, WhatsApp par seedha share. Android 7+.</p>
-<a class="btn" href="{DL}NexGrab-Android.apk">⬇ APK - Har phone (52 MB)</a>
-<a class="btn ghost" href="{DL}NexGrab-Android-arm64.apk">⬇ APK - 64-bit phone (18 MB)</a>
-<a class="alt" href="{DL}NexGrab-Android-arm32.apk">Purana 32-bit phone? Chhoti APK (16 MB)</a></div>
+<div class="dlc"><h3><span class="ic">📱</span> Android App</h3><p>Andar Browser 🌐, built-in Tor 🧅, ek saath kai downloads ⚡, background downloading, WhatsApp par share. Android 7+.</p>
+<a class="btn" href="{DL}NexGrab-Android.apk">⬇ APK - Har phone</a>
+<a class="btn ghost" href="{DL}NexGrab-Android-arm64.apk">⬇ APK - 64-bit phone (chhoti)</a>
+<a class="alt" href="{DL}NexGrab-Android-arm32.apk">Purana 32-bit phone? Chhoti APK</a></div>
 <div class="dlc"><h3><span class="ic">💻</span> Windows PC</h3><p>Windows 10 / 11 app. Setup chalao, Next → Install. Andar se extension bhi mil jati hai.</p>
 <a class="btn" href="{DL}NexGrab-Windows-Setup.exe">⬇ Setup .exe</a>
 <a class="alt" href="extension-guide.html">PC app se extension kaise lein?</a></div>
