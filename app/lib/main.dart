@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'screens/browser_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/settings_screen.dart';
@@ -44,6 +45,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   static const _share = MethodChannel('nexgrab/share');
   final _homeKey = GlobalKey<HomeScreenState>();
+  final _browserKey = GlobalKey<BrowserScreenState>();
   int _tab = 0;
 
   @override
@@ -68,16 +70,24 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['NexGrab', 'Downloads', 'Settings'];
-    return Scaffold(
-      appBar: _tab == 0
+    const titles = ['NexGrab', 'Browser', 'Downloads', 'Settings'];
+    return PopScope(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (_tab == 1 && await (_browserKey.currentState?.goBack() ?? Future.value(false))) return;
+        setState(() => _tab = 0);
+      },
+      child: Scaffold(
+      appBar: (_tab == 0 || _tab == 1)
           ? null
           : AppBar(title: Text(titles[_tab]), toolbarHeight: 50),
       body: SafeArea(
         child: IndexedStack(
           index: _tab,
           children: [
-            HomeScreen(key: _homeKey, onStarted: () => setState(() => _tab = 1)),
+            HomeScreen(key: _homeKey, onStarted: () => setState(() => _tab = 2)),
+            BrowserScreen(key: _browserKey, onGrab: _openShared),
             const DownloadsScreen(),
             const SettingsScreen(),
           ],
@@ -96,6 +106,7 @@ class _ShellState extends State<Shell> {
             onDestinationSelected: (i) => setState(() => _tab = i),
             destinations: [
               const NavigationDestination(icon: Icon(Icons.bolt_rounded), label: 'Grab'),
+              const NavigationDestination(icon: Icon(Icons.travel_explore_rounded), label: 'Browser'),
               NavigationDestination(
                 icon: Badge(
                   isLabelVisible: n > 0,
@@ -108,6 +119,7 @@ class _ShellState extends State<Shell> {
             ],
           );
         },
+      ),
       ),
     );
   }

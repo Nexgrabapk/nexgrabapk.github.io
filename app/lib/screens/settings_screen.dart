@@ -9,6 +9,7 @@ import '../services/api.dart';
 import '../services/downloads.dart';
 import '../services/extension_export.dart';
 import '../services/settings.dart';
+import '../services/tor.dart';
 import '../services/updater.dart';
 import '../theme.dart';
 
@@ -128,6 +129,79 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }).toList(),
           ),
         ),
+        const SizedBox(height: 10),
+        _title('Downloads (IDM jaisa)'),
+        NxCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Ek saath kitne downloads: ${Settings.maxParallel}', style: const TextStyle(fontSize: 13)),
+              Slider(
+                value: Settings.maxParallel.toDouble(),
+                min: 1,
+                max: 5,
+                divisions: 4,
+                label: '${Settings.maxParallel}',
+                onChanged: (v) {
+                  Settings.setMaxParallel(v.round());
+                  setState(() {});
+                },
+              ),
+              Text('Ek file kitne hisson mein (speed): ${Settings.connections}', style: const TextStyle(fontSize: 13)),
+              Slider(
+                value: Settings.connections.toDouble(),
+                min: 1,
+                max: 8,
+                divisions: 7,
+                label: '${Settings.connections}',
+                onChanged: (v) {
+                  Settings.setConnections(v.round());
+                  setState(() {});
+                },
+              ),
+              const Text('Download chalte waqt app background mein bhi chalti rehti hai (notification).',
+                  style: TextStyle(color: NX.muted, fontSize: 12)),
+            ],
+          ),
+        ),
+        if (Tor.I.supported) ...[
+          const SizedBox(height: 10),
+          _title('🧅 Tor (app ke andar, Orbot nahi chahiye)'),
+          NxCard(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: AnimatedBuilder(
+              animation: Tor.I,
+              builder: (context, _) => Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Tor chalu'),
+                    subtitle: Text(switch (Tor.I.state) {
+                      'on' => 'Connected ✓',
+                      'starting' => 'Connect ho raha hai... ${Tor.I.progress}%',
+                      'error' => 'Connect nahi hua, dobara try karein',
+                      _ => 'Band',
+                    }),
+                    value: Tor.I.isOn || Tor.I.isStarting,
+                    onChanged: (v) => v ? Tor.I.start() : Tor.I.stop(),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Direct downloads bhi Tor se'),
+                    subtitle: const Text('.onion links hamesha Tor se jaate hain'),
+                    value: Settings.torDownloads,
+                    onChanged: (v) {
+                      Settings.setTorDownloads(v);
+                      setState(() {});
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         _title('Files kahan save hoti hain'),
         NxCard(

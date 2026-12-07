@@ -1,27 +1,85 @@
 package com.wsnex.nexgrab
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import androidx.core.content.ContextCompat
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-// Doosri apps se share kiya hua link (Share -> NexGrab) Flutter tak pohanchata hai.
 class MainActivity : FlutterActivity() {
     private var sharedText: String? = null
-    private var channel: MethodChannel? = null
+    private var shareChannel: MethodChannel? = null
+    private var tor: TorBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nexgrab/share")
-        channel?.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "getShared" -> {
-                    result.success(sharedText)
-                    sharedText = null
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        // Share -> NexGrab
+        shareChannel = MethodChannel(messenger, "nexgrab/share").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getShared" -> { result.success(sharedText); sharedText = null }
+                    else -> result.notImplemented()
                 }
+            }
+        }
+
+        // Built-in Tor + browser proxy
+        val torCh = MethodChannel(messenger, "nexgrab/tor")
+        val bridge = TorBridge(applicationContext, torCh)
+        tor = bridge
+        torCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> { bridge.start(); result.success(bridge.status()) }
+                "stop" -> { bridge.stop(); result.success(bridge.status()) }
+                "status" -> result.success(bridge.status())
+                "webProxy" -> setWebProxy(call.argument<Boolean>("on") == true, result)
                 else -> result.notImplemented()
             }
+        }
+
+        // Background downloads
+        MethodChannel(messenger, "nexgrab/bg").setMethodCallHandler { call, result ->
+            try {
+                val i = Intent(this, KeepAliveService::class.java)
+                when (call.method) {
+                    "start" -> {
+                        i.putExtra("text", call.argument<String>("text") ?: "Downloads chal rahe hain")
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                    }
+                    "stop" -> stopService(i)
+                }
+                result.success(true)
+            } catch (e: Throwable) {
+                result.success(false)
+            }
+        }
+    }
+
+    private fun setWebProxy(on: Boolean, result: MethodChannel.Result) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            result.success(false); return
+        }
+        val exec = ContextCompat.getMainExecutor(this)
+        try {
+            if (on) {
+                val cfg = try {
+                    ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:${TorBridge.SOCKS}").build()
+                } catch (e: Throwable) {
+                    ProxyConfig.Builder().addProxyRule("127.0.0.1:${TorBridge.HTTP}").build()
+                }
+                ProxyController.getInstance().setProxyOverride(cfg, exec) { result.success(true) }
+            } else {
+                ProxyController.getInstance().clearProxyOverride(exec) { result.success(true) }
+            }
+        } catch (e: Throwable) {
+            result.success(false)
         }
     }
 
@@ -35,7 +93,7 @@ class MainActivity : FlutterActivity() {
         readIntent(intent)
         val text = sharedText
         if (text != null) {
-            channel?.invokeMethod("shared", text)
+            shareChannel?.invokeMethod("shared", text)
             sharedText = null
         }
     }

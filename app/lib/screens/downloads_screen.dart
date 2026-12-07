@@ -62,7 +62,8 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (String status, Color color) = switch (item.status) {
-      DlStatus.preparing => ('Server par tayyar ho raha hai...', NX.violet),
+      DlStatus.queued => ('Line mein hai (baqi downloads ke baad)...', NX.muted),
+      DlStatus.preparing => ('Tayyar ho raha hai...', NX.violet),
       DlStatus.downloading => (
           item.total > 0
               ? '${fmtBytes(item.received)} / ${fmtBytes(item.total)}'
@@ -121,7 +122,7 @@ class _Tile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   minHeight: 4,
-                  value: item.status == DlStatus.preparing ? null : item.progress,
+                  value: item.status == DlStatus.downloading ? item.progress : null,
                   backgroundColor: NX.card2,
                 ),
               ),

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import '../config.dart';
 import 'settings.dart';
@@ -76,8 +78,11 @@ class Api {
   static bool isOnion(String url) =>
       (Uri.tryParse(url)?.host.toLowerCase() ?? '').endsWith('.onion');
 
+  /// Android par app ka apna Tor hai; PC par .onion server ke Tor se.
+  static bool get hasOwnTor => Platform.isAndroid;
+
   static bool isDirect(String url) {
-    if (isOnion(url)) return false;
+    if (isOnion(url) && !hasOwnTor) return false;
     final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
     return _mediaExt.any(path.endsWith);
   }
@@ -156,7 +161,7 @@ class Api {
 
   /// Woh link jahan se file download hogi.
   static String downloadUrl(String url, String quality) {
-    if (quality == 'original' && !isOnion(url)) return url;
+    if (quality == 'original' && (!isOnion(url) || hasOwnTor)) return url;
     final q = Uri.encodeQueryComponent(url);
     return '${Settings.server}/api/download?url=$q&q=$quality';
   }

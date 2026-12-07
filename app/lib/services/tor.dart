@@ -1,0 +1,98 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:socks5_proxy/socks_client.dart';
+
+/// App ke andar wala Tor (Android). Orbot ki zaroorat nahi.
+class Tor extends ChangeNotifier {
+  Tor._() {
+    if (Platform.isAndroid) {
+      _ch.setMethodCallHandler((call) async {
+        if (call.method == 'status') _apply(call.arguments);
+      });
+    }
+  }
+  static final Tor I = Tor._();
+  static const _ch = MethodChannel('nexgrab/tor');
+
+  String state = 'off'; // off, starting, on, error
+  int progress = 0;
+  int socksPort = 9150;
+  bool webProxy = false;
+
+  bool get supported => Platform.isAndroid;
+  bool get isOn => state == 'on';
+  bool get isStarting => state == 'starting';
+
+  void _apply(dynamic a) {
+    if (a is! Map) return;
+    state = (a['state'] ?? state).toString();
+    progress = (a['progress'] is int) ? a['progress'] as int : progress;
+    if (a['socks'] is int) socksPort = a['socks'] as int;
+    notifyListeners();
+  }
+
+  Future<void> start() async {
+    if (!supported) return;
+    try {
+      _apply(await _ch.invokeMethod('start'));
+    } catch (_) {
+      state = 'error';
+      notifyListeners();
+    }
+  }
+
+  Future<void> stop() async {
+    if (!supported) return;
+    try {
+      if (webProxy) await setWebProxy(false);
+      _apply(await _ch.invokeMethod('stop'));
+    } catch (_) {}
+  }
+
+  /// Tor ready hone tak intezar (max [timeout]).
+  Future<bool> ensure({Duration timeout = const Duration(minutes: 3)}) async {
+    if (!supported) return false;
+    if (isOn) return true;
+    if (!isStarting) await start();
+    final end = DateTime.now().add(timeout);
+    while (DateTime.now().isBefore(end)) {
+      if (isOn) return true;
+      if (state == 'error' || state == 'off') return false;
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+    return isOn;
+  }
+
+  /// Browser (WebView) ki saari traffic Tor se.
+  Future<bool> setWebProxy(bool on) async {
+    if (!supported) return false;
+    try {
+      final ok = await _ch.invokeMethod<bool>('webProxy', {'on': on}) ?? false;
+      webProxy = on && ok;
+      notifyListeners();
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Tor ke raaste chalne wala Dio.
+  Dio dio({Duration? receiveTimeout}) {
+    final d = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 90),
+      receiveTimeout: receiveTimeout ?? const Duration(minutes: 15),
+      headers: {'User-Agent': 'Mozilla/5.0 (Android) NexGrab'},
+    ));
+    d.httpClientAdapter = IOHttpClientAdapter(createHttpClient: () {
+      final c = HttpClient();
+      SocksTCPClient.assignToHttpClient(c, [ProxySettings(InternetAddress.loopbackIPv4, socksPort)]);
+      return c;
+    });
+    return d;
+  }
+}

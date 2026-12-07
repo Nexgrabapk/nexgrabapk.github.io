@@ -46,6 +46,10 @@ jobs:
           V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           echo "v=$V" >> "$GITHUB_OUTPUT"
       - run: flutter pub get
+      - name: Code check (analyze + tests)
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
       - name: Build APKs
         run: |
           mkdir -p ../dist

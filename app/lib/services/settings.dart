@@ -25,6 +25,18 @@ class Settings {
     }
   }
 
+  /// Ek waqt mein kitne downloads (1-5)
+  static int get maxParallel => (_p.getInt('maxParallel') ?? 3).clamp(1, 5);
+  static Future<void> setMaxParallel(int v) => _p.setInt('maxParallel', v);
+
+  /// Ek file kitne hisson mein ek saath (IDM jaisa), 1-8
+  static int get connections => (_p.getInt('connections') ?? 4).clamp(1, 8);
+  static Future<void> setConnections(int v) => _p.setInt('connections', v);
+
+  /// Direct downloads bhi Tor se
+  static bool get torDownloads => _p.getBool('torDownloads') ?? false;
+  static Future<void> setTorDownloads(bool v) => _p.setBool('torDownloads', v);
+
   static String get defaultQuality => _p.getString('quality') ?? 'best';
   static Future<void> setDefaultQuality(String q) => _p.setString('quality', q);
 }

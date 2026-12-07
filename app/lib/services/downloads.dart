@@ -7,9 +7,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'api.dart';
+import 'bg.dart';
 import 'settings.dart';
+import 'tor.dart';
 
-enum DlStatus { preparing, downloading, done, failed, cancelled }
+enum DlStatus { queued, preparing, downloading, done, failed, cancelled }
 
 class DownloadItem {
   final String id;
@@ -42,7 +44,10 @@ class DownloadItem {
   });
 
   double? get progress => total > 0 ? (received / total).clamp(0.0, 1.0) : null;
-  bool get active => status == DlStatus.preparing || status == DlStatus.downloading;
+  bool get active =>
+      status == DlStatus.queued || status == DlStatus.preparing || status == DlStatus.downloading;
+  bool get running => status == DlStatus.preparing || status == DlStatus.downloading;
+  String qid = 'best';
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -65,7 +70,9 @@ class DownloadItem {
       orElse: () => DlStatus.failed,
     );
     // App band hone par jo download beech mein tha, woh ab ruk chuka hai.
-    if (st == DlStatus.preparing || st == DlStatus.downloading) st = DlStatus.cancelled;
+    if (st == DlStatus.queued || st == DlStatus.preparing || st == DlStatus.downloading) {
+      st = DlStatus.cancelled;
+    }
     return DownloadItem(
       id: j['id'] ?? '',
       url: j['url'] ?? '',
@@ -97,6 +104,7 @@ class Downloads extends ChangeNotifier {
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
 
   int get activeCount => items.where((e) => e.active).length;
+  int get runningCount => items.where((e) => e.running).length;
 
   Future<void> load() async {
     final raw = Settings.prefs.getString('history');
@@ -113,6 +121,14 @@ class Downloads extends ChangeNotifier {
   Future<void> _save() async {
     final list = items.take(200).map((e) => e.toJson()).toList();
     await Settings.prefs.setString('history', jsonEncode(list));
+  }
+
+  void _changed({bool force = true}) {
+    final now = DateTime.now();
+    if (force || now.difference(_lastNotify).inMilliseconds > 250) {
+      _lastNotify = now;
+      notifyListeners();
+    }
   }
 
   static Future<Directory> saveDir() async {
@@ -186,11 +202,11 @@ class Downloads extends ChangeNotifier {
       thumbnail: info.thumbnail,
       platform: info.platform,
       quality: q.label,
+      status: DlStatus.queued,
       createdAt: DateTime.now().millisecondsSinceEpoch,
-    );
+    )..qid = q.id;
     items.insert(0, item);
-    notifyListeners();
-    _run(item, q.id);
+    _pump();
     return item;
   }
 
@@ -217,46 +233,80 @@ class Downloads extends ChangeNotifier {
     return m?.group(1) ?? 'best';
   }
 
-  Future<void> _run(DownloadItem item, String qid) async {
+  /// Queue: ek waqt mein [Settings.maxParallel] downloads.
+  void _pump() {
+    final max = Settings.maxParallel;
+    final waiting = items.reversed.where((e) => e.status == DlStatus.queued).toList();
+    for (final it in waiting) {
+      if (runningCount >= max) break;
+      it.status = DlStatus.preparing;
+      _run(it);
+    }
+    Bg.update(activeCount);
+    _changed();
+  }
+
+  Dio _dioFor(String url) {
+    final viaTor = Tor.I.supported && (Api.isOnion(url) || (Settings.torDownloads && Tor.I.isOn));
+    return viaTor ? Tor.I.dio() : _dio;
+  }
+
+  Future<void> _run(DownloadItem item) async {
     item.token = CancelToken();
-    String? finalPath;
+    final qid = item.qid;
     try {
       final dir = await saveDir();
       final url = Api.downloadUrl(item.url, qid);
+      final direct = url == item.url;
+      if (Api.isOnion(url) && direct) {
+        item.error = '';
+        final ok = await Tor.I.ensure();
+        if (!ok) throw Exception('Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
+      }
+      if (Settings.torDownloads && direct && Tor.I.supported && !Tor.I.isOn) {
+        await Tor.I.ensure();
+      }
+      final dio = _dioFor(url);
       String fallbackExt = qid == 'audio' ? '.mp3' : '.mp4';
-      if (qid == 'original') {
+      if (direct) {
         final p = Uri.parse(item.url).path;
         final dot = p.lastIndexOf('.');
-        if (dot > 0) fallbackExt = p.substring(dot);
+        if (dot > 0 && p.length - dot <= 6) fallbackExt = p.substring(dot);
       }
-      await _dio.download(
-        url,
-        (Headers h) {
-          final t = item.title.toLowerCase().endsWith(fallbackExt.toLowerCase())
-              ? item.title
-              : '${item.title}$fallbackExt';
-          var name = _nameFromHeaders(h) ?? t;
-          final dot = name.lastIndexOf('.');
-          final base = dot > 0 ? name.substring(0, dot) : name;
-          final ext = dot > 0 ? name.substring(dot) : fallbackExt;
-          name = '${_clean(base)}$ext';
-          finalPath = _uniquePath(dir.path, name);
-          item.path = finalPath!;
-          return finalPath!;
-        },
-        cancelToken: item.token,
-        deleteOnError: true,
-        onReceiveProgress: (rec, total) {
-          item.status = DlStatus.downloading;
-          item.received = rec;
-          item.total = total > 0 ? total : 0;
-          final now = DateTime.now();
-          if (now.difference(_lastNotify).inMilliseconds > 250) {
-            _lastNotify = now;
-            notifyListeners();
-          }
-        },
-      );
+      String nameFor(Headers? h) {
+        final t = item.title.toLowerCase().endsWith(fallbackExt.toLowerCase())
+            ? item.title
+            : '${item.title}$fallbackExt';
+        var name = (h == null ? null : _nameFromHeaders(h)) ?? t;
+        final dot = name.lastIndexOf('.');
+        final base = dot > 0 ? name.substring(0, dot) : name;
+        final ext = dot > 0 ? name.substring(dot) : fallbackExt;
+        name = '${_clean(base)}$ext';
+        return _uniquePath(dir.path, name);
+      }
+
+      var done = false;
+      // IDM jaisa: direct file ko kai hisson mein ek saath.
+      if (direct && Settings.connections > 1) {
+        done = await _segmented(item, dio, url, nameFor(null));
+      }
+      if (!done) {
+        await dio.download(
+          url,
+          (Headers h) {
+            item.path = nameFor(h);
+            return item.path;
+          },
+          cancelToken: item.token,
+          deleteOnError: true,
+          onReceiveProgress: (rec, total) {
+            item.status = DlStatus.downloading;
+            item.received = rec;
+            item.total = total > 0 ? total : 0;
+            _changed(force: false);
+          },
+        );
+      }
       item.status = DlStatus.done;
       if (item.total == 0) item.total = item.received;
     } on DioException catch (e) {
@@ -267,12 +317,91 @@ class Downloads extends ChangeNotifier {
         item.error = await _readError(e);
       }
     } catch (e) {
-      item.status = DlStatus.failed;
-      item.error = e.toString();
+      if (item.status != DlStatus.cancelled) {
+        item.status = DlStatus.failed;
+        item.error = e.toString().replaceFirst('Exception: ', '');
+      }
     }
     item.token = null;
-    notifyListeners();
+    _pump();
     await _save();
+  }
+
+  /// Range support ho to file ko N hisson mein parallel download karta hai.
+  Future<bool> _segmented(DownloadItem item, Dio dio, String url, String path) async {
+    int total = 0;
+    try {
+      final r = await dio.get<ResponseBody>(
+        url,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {'Range': 'bytes=0-0'},
+          validateStatus: (s) => s != null && s < 400,
+        ),
+        cancelToken: item.token,
+      );
+      final cr = r.headers.value('content-range') ?? '';
+      try {
+        await r.data?.stream.drain<void>();
+      } catch (_) {}
+      if (r.statusCode != 206) return false;
+      total = int.tryParse(cr.split('/').last.trim()) ?? 0;
+    } catch (e) {
+      if (e is DioException && CancelToken.isCancel(e)) rethrow;
+      return false;
+    }
+    if (total < 2 * 1024 * 1024) return false; // chhoti file: seedha
+
+    final n = Settings.connections;
+    final size = (total / n).ceil();
+    final got = List<int>.filled(n, 0);
+    item.path = path;
+    item.total = total;
+    item.status = DlStatus.downloading;
+    _changed();
+    final parts = <String>[];
+    try {
+      await Future.wait(List.generate(n, (i) {
+        final start = i * size;
+        final end = (i == n - 1) ? total - 1 : (start + size - 1);
+        final part = '$path.part$i';
+        parts.add(part);
+        return dio.download(
+          url,
+          part,
+          cancelToken: item.token,
+          deleteOnError: true,
+          options: Options(headers: {'Range': 'bytes=$start-$end'}),
+          onReceiveProgress: (rec, _) {
+            got[i] = rec;
+            item.received = got.fold(0, (a, b) => a + b);
+            _changed(force: false);
+          },
+        );
+      }));
+      final out = File(path).openWrite();
+      for (final p in parts) {
+        await out.addStream(File(p).openRead());
+      }
+      await out.close();
+      for (final p in parts) {
+        try {
+          await File(p).delete();
+        } catch (_) {}
+      }
+      if (await File(path).length() != total) {
+        throw Exception('File poori nahi aayi, dobara try karein');
+      }
+      return true;
+    } catch (e) {
+      for (final p in parts) {
+        try {
+          final f = File(p);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
   }
 
   Future<String> _readError(DioException e) async {
@@ -294,6 +423,12 @@ class Downloads extends ChangeNotifier {
   }
 
   void cancel(DownloadItem item) {
+    if (item.status == DlStatus.queued) {
+      item.status = DlStatus.cancelled;
+      _pump();
+      _save();
+      return;
+    }
     item.token?.cancel('user');
   }
 
@@ -306,13 +441,13 @@ class Downloads extends ChangeNotifier {
       } catch (_) {}
     }
     items.remove(item);
-    notifyListeners();
+    _changed();
     await _save();
   }
 
   Future<void> clearFinished() async {
     items.removeWhere((e) => !e.active);
-    notifyListeners();
+    _changed();
     await _save();
   }
 }
