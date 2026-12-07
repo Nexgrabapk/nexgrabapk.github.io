@@ -445,13 +445,13 @@ class Downloads extends ChangeNotifier {
           DioExceptionType.unknown,
         ];
         if (netTypes.contains(e.type) && !_netError(item.error)) item.error = 'Net ka rabta toot gaya: ${item.error}';
-        _autoRetry(item);
+        if (!_torFallback(item)) _autoRetry(item);
       }
     } catch (e) {
       if (item.status != DlStatus.cancelled) {
         item.status = DlStatus.failed;
         item.error = e.toString().replaceFirst('Exception: ', '');
-        _autoRetry(item);
+        if (!_torFallback(item)) _autoRetry(item);
       }
     }
     item.token = null;
@@ -464,6 +464,24 @@ class Downloads extends ChangeNotifier {
     return const ['rabta', 'timed out', 'timeout', 'connection', 'reset', 'network', 'socket', 'unable to download',
         'errno', 'host lookup', 'failed host', 'broken pipe', 'software caused']
         .any(l.contains);
+  }
+
+  /// Tor par seedhi file link na chale to yt-dlp (Tor) se usi quality mein dobara
+  bool _torFallback(DownloadItem item) {
+    if (!Tor.I.isOn || !item.qid.startsWith(LocalExtract.directPrefix) || Api.isDirect(item.url)) return false;
+    if (!YtDlp.supported || item.platform == 'Instagram' || item.platform == 'X' || item.platform == 'YouTube') return false;
+    final q = RegExp(r'(\d{3,4})p').firstMatch(item.quality)?.group(1) ?? 'best';
+    item.qid = 'ytdlp-tor:$q';
+    item.status = DlStatus.queued;
+    item.error = '';
+    item.received = item.total = 0;
+    item.pct = null;
+    try {
+      if (item.path.isNotEmpty && File(item.path).existsSync()) File(item.path).deleteSync();
+    } catch (_) {}
+    item.path = '';
+    Future.delayed(const Duration(seconds: 1), _pump);
+    return true;
   }
 
   /// Net toota ho to 5 second baad khud dobara (jahan ruka tha wahin se)

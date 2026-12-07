@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:socks5_proxy/socks_client.dart';
 
 /// App ke andar wala Tor (Android). Orbot ki zaroorat nahi.
 class Tor extends ChangeNotifier {
@@ -25,9 +24,12 @@ class Tor extends ChangeNotifier {
   bool webProxy = false;
 
   bool get supported => Platform.isAndroid;
-  String get proxyUrl => 'socks5://127.0.0.1:$socksPort';
+  /// Tor ka HTTP tunnel (CONNECT) - site ka naam Tor khud dhoondta hai (Pakistan ka DNS block nahi lagta)
+  int httpPort = 8218;
+  /// socks5h = website ka naam bhi Tor ke andar resolve ho (warna mulk ka DNS ghalat IP deta hai -> 403/404)
+  String get proxyUrl => 'socks5h://127.0.0.1:$socksPort';
   /// Har download ka apna Tor raasta (IP poore download mein same rahe). Naya key = naya IP.
-  String proxyFor(String key) => 'socks5://nx${key.hashCode.abs()}:x@127.0.0.1:$socksPort';
+  String proxyFor(String key) => 'socks5h://nx${key.hashCode.abs()}:x@127.0.0.1:$socksPort';
   bool get isOn => state == 'on';
   bool get isStarting => state == 'starting';
 
@@ -115,7 +117,7 @@ class Tor extends ChangeNotifier {
     ));
     d.httpClientAdapter = IOHttpClientAdapter(createHttpClient: () {
       final c = HttpClient();
-      SocksTCPClient.assignToHttpClient(c, [ProxySettings(InternetAddress.loopbackIPv4, socksPort)]);
+      c.findProxy = (_) => 'PROXY 127.0.0.1:$httpPort';
       return c;
     });
     return d;
