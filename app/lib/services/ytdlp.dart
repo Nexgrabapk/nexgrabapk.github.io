@@ -123,11 +123,11 @@ class YtDlp {
 
   /// Download: temp file ka path wapas (phir Downloads folder mein move hota hai).
   static Future<String> download(String id, String url, String q,
-      {String? proxy, bool h264 = true, void Function(double p, String stage)? onProgress}) async {
+      {String? proxy, bool h264 = true, int conns = 8, void Function(double p, String stage)? onProgress}) async {
     _wire();
     if (onProgress != null) _progress[id] = onProgress;
     try {
-      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264});
+      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns});
       if (p == null) throw Exception('File nahi bani');
       return p;
     } on PlatformException catch (e) {

@@ -54,6 +54,9 @@ class DownloadItem {
   double? pct;
   /// 'convert' jab H.264 mein badal rahi ho
   String stage = '';
+  /// Net tootne par khud dobara koshish (max 3)
+  int tries = 0;
+  DateTime? retryAt;
   bool get isYtdlp => qid.startsWith('ytdlp');
 
   Map<String, dynamic> toJson() => {
@@ -133,7 +136,7 @@ class Downloads extends ChangeNotifier {
 
   void _changed({bool force = true}) {
     final now = DateTime.now();
-    if (force || now.difference(_lastNotify).inMilliseconds > 250) {
+    if (force || now.difference(_lastNotify).inMilliseconds > 400) {
       _lastNotify = now;
       notifyListeners();
       _notify();
@@ -284,7 +287,10 @@ class Downloads extends ChangeNotifier {
   /// Queue: ek waqt mein [Settings.maxParallel] downloads.
   void _pump() {
     final max = Settings.maxParallel;
-    final waiting = items.reversed.where((e) => e.status == DlStatus.queued).toList();
+    final now = DateTime.now();
+    final waiting = items.reversed
+        .where((e) => e.status == DlStatus.queued && (e.retryAt == null || !e.retryAt!.isAfter(now)))
+        .toList();
     for (final it in waiting) {
       if (runningCount >= max) break;
       it.status = DlStatus.preparing;
@@ -384,16 +390,44 @@ class Downloads extends ChangeNotifier {
       } else {
         item.status = DlStatus.failed;
         item.error = await _readError(e);
+        const netTypes = [
+          DioExceptionType.connectionTimeout,
+          DioExceptionType.receiveTimeout,
+          DioExceptionType.sendTimeout,
+          DioExceptionType.connectionError,
+          DioExceptionType.unknown,
+        ];
+        if (netTypes.contains(e.type) && !_netError(item.error)) item.error = 'Net ka rabta toot gaya: ${item.error}';
+        _autoRetry(item);
       }
     } catch (e) {
       if (item.status != DlStatus.cancelled) {
         item.status = DlStatus.failed;
         item.error = e.toString().replaceFirst('Exception: ', '');
+        _autoRetry(item);
       }
     }
     item.token = null;
     _pump();
     await _save();
+  }
+
+  static bool _netError(String e) {
+    final l = e.toLowerCase();
+    return const ['rabta', 'timed out', 'timeout', 'connection', 'reset', 'network', 'socket', 'unable to download',
+        'errno', 'host lookup', 'failed host', 'broken pipe', 'software caused']
+        .any(l.contains);
+  }
+
+  /// Net toota ho to 5 second baad khud dobara (jahan ruka tha wahin se)
+  bool _autoRetry(DownloadItem item) {
+    if (item.status == DlStatus.cancelled || item.tries >= 3 || !_netError(item.error)) return false;
+    item.tries++;
+    item.status = DlStatus.queued;
+    item.error = '';
+    item.retryAt = DateTime.now().add(Duration(seconds: 5 * item.tries));
+    Future.delayed(Duration(seconds: 5 * item.tries + 1), _pump);
+    return true;
   }
 
   /// Phone ke andar yt-dlp se download, phir Downloads/NexGrab mein asli naam ke saath.
@@ -408,7 +442,7 @@ class Downloads extends ChangeNotifier {
       item.pct = 0;
       _changed();
       final temp = await YtDlp.download(item.id, item.url, q,
-          proxy: viaTor ? Tor.I.proxyUrl : null, h264: Settings.h264, onProgress: (p, stage) {
+          proxy: viaTor ? Tor.I.proxyUrl : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
         item.pct = p;
         item.stage = stage;
         _changed(force: false);
@@ -439,6 +473,7 @@ class Downloads extends ChangeNotifier {
         item.error = e.toString().replaceFirst('Exception: ', '');
       }
       item.pct = null;
+      _autoRetry(item);
     }
     _pump();
     await _save();

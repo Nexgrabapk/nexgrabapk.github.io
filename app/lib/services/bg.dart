@@ -24,6 +24,10 @@ class Bg {
               await Permission.notification.request();
             }
           } catch (_) {}
+          // Battery optimization band - taake phone background mein download na rokay
+          try {
+            await _ch.invokeMethod('battery');
+          } catch (_) {}
         }
         final text = active == 1
             ? (progress >= 0 ? '$progress% ho gaya' : 'Download ho raha hai...')

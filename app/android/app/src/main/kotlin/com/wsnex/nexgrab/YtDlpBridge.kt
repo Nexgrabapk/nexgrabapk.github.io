@@ -13,6 +13,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -25,6 +26,7 @@ import java.util.concurrent.Executors
 /** Phone ke andar yt-dlp + ffmpeg. Server ke baghair 1000+ sites. */
 class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) {
     @Volatile private var ready = false
+    @Volatile private var aria = false
     private val main = Handler(Looper.getMainLooper())
     private val pool = Executors.newCachedThreadPool()
 
@@ -34,6 +36,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
             if (!ready) {
                 YoutubeDL.getInstance().init(ctx)
                 try { FFmpeg.getInstance().init(ctx) } catch (e: Throwable) { CrashLog.write(ctx, "ffmpeg init", e) }
+                try { Aria2c.getInstance().init(ctx); aria = true } catch (e: Throwable) { CrashLog.write(ctx, "aria2c init", e) }
                 ready = true
             }
         }
@@ -146,13 +149,22 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                 try {
                     ensure()
                     val q = call.argument<String>("q") ?: "best"
-                    val dir = File(ctx.cacheDir, "ytdlp/$id").apply { deleteRecursively(); mkdirs() }
+                    // Purani adhoori file rehne do - yt-dlp wahin se aage chalata hai (resume)
+                    val dir = File(ctx.cacheDir, "ytdlp/$id").apply { mkdirs() }
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
                     base(r, call.argument<String>("proxy"))
                     r.addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
                     r.addOption("--restrict-filenames")
                     r.addOption("--no-mtime")
-                    r.addOption("--concurrent-fragments", "4")
+                    r.addOption("--concurrent-fragments", "8")
+                    r.addOption("--continue")
+                    val conns = (call.argument<Int>("conns") ?: 8).coerceIn(1, 16)
+                    // aria2c (IDM jaisa) - Tor/SOCKS ke saath nahi chalta, tab yt-dlp khud
+                    if (aria && conns > 1 && call.argument<String>("proxy").isNullOrBlank()) {
+                        r.addOption("--downloader", "aria2c")
+                        r.addOption("--downloader", "m3u8:native")
+                        r.addOption("--downloader-args", "aria2c:-x $conns -s $conns -k 1M --file-allocation=none")
+                    }
                     if (q == "audio") {
                         r.addOption("-f", "ba/b")
                         r.addOption("-x")

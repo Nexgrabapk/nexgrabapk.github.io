@@ -2,6 +2,9 @@ package com.wsnex.nexgrab
 
 import android.content.Intent
 import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
@@ -66,6 +69,15 @@ class MainActivity : FlutterActivity() {
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
                     }
                     "stop" -> stopService(i)
+                    // Xiaomi waghera background mein band na karein
+                    "battery" -> {
+                        val pm = getSystemService(POWER_SERVICE) as PowerManager
+                        if (Build.VERSION.SDK_INT >= 23 && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                            } catch (_: Throwable) {}
+                        }
+                    }
                     // Gallery / WhatsApp ko nayi file batao
                     "scan" -> {
                         val path = call.argument<String>("path")

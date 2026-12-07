@@ -82,6 +82,8 @@ dependencies {
     // Phone ke andar yt-dlp + ffmpeg (server ki zaroorat nahi) - 1000+ sites
     implementation("io.github.junkfood02.youtubedl-android:library:0.17.+")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.17.+")
+    // IDM jaisi speed: ek file kai connections se
+    implementation("io.github.junkfood02.youtubedl-android:aria2c:0.17.+")
     // Codec: kisi bhi video ko phone ke hardware encoder se H.264 + AAC MP4 mein badalna
     implementation("androidx.media3:media3-transformer:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")

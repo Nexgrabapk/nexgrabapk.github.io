@@ -62,7 +62,7 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (String status, Color color) = switch (item.status) {
-      DlStatus.queued => ('Line mein hai (baqi downloads ke baad)...', NX.muted),
+      DlStatus.queued => (item.tries > 0 ? 'Net toota - dobara koshish ${item.tries}/3...' : 'Line mein hai (baqi downloads ke baad)...', NX.muted),
       DlStatus.preparing => ('Tayyar ho raha hai...', NX.violet),
       DlStatus.downloading => (
           item.pct != null
