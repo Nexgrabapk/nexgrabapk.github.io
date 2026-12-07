@@ -34,15 +34,26 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
         state = "starting"; progress = 0; emit()
         val c = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                service = (binder as TorService.LocalBinder).service
-                watch()
+                try {
+                    service = (binder as TorService.LocalBinder).service
+                    watch()
+                } catch (e: Throwable) {
+                    CrashLog.write(ctx, "Tor connect", e)
+                    state = "error"; emit()
+                }
             }
             override fun onServiceDisconnected(name: ComponentName?) {
                 service = null; state = "off"; emit()
             }
         }
         conn = c
-        ctx.bindService(Intent(ctx, TorService::class.java), c, Context.BIND_AUTO_CREATE)
+        try {
+            val ok = ctx.bindService(Intent(ctx, TorService::class.java), c, Context.BIND_AUTO_CREATE)
+            if (!ok) { conn = null; state = "error"; emit() }
+        } catch (e: Throwable) {
+            CrashLog.write(ctx, "Tor start", e)
+            conn = null; state = "error"; emit()
+        }
     }
 
     private fun watch() {

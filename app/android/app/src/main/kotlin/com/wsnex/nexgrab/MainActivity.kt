@@ -19,6 +19,10 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        CrashLog.install(applicationContext)
+        MethodChannel(messenger, "nexgrab/crash").setMethodCallHandler { call, result ->
+            if (call.method == "take") result.success(CrashLog.take(applicationContext)) else result.notImplemented()
+        }
 
         // Share -> NexGrab
         shareChannel = MethodChannel(messenger, "nexgrab/share").also { ch ->

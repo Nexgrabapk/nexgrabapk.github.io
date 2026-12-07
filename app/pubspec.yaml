@@ -2,7 +2,7 @@ name: nexgrab
 description: "NexGrab - Video Downloader by WSNex"
 publish_to: 'none'
 
-version: 1.2.0+6
+version: 1.2.1+7
 
 environment:
   sdk: '^3.9.0'
@@ -19,6 +19,7 @@ dependencies:
   file_selector: ^1.0.3
   webview_flutter: ^4.10.0
   socks5_proxy: ^1.0.4
+  youtube_explode_dart: any
 
 dev_dependencies:
   flutter_test:

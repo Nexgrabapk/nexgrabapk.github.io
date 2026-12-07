@@ -44,6 +44,10 @@ android {
         release {
             signingConfig = if (keyFile.exists()) signingConfigs.getByName("release")
                             else signingConfigs.getByName("debug")
+            // Tor (JNI) ki classes shrink na hon - warna Tor on karte hi crash
+            isMinifyEnabled = false
+            isShrinkResources = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
@@ -65,4 +69,5 @@ dependencies {
     // Browser ke liye Tor proxy
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
 }

@@ -1,0 +1,185 @@
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+
+import 'api.dart';
+
+/// Phone par khud video nikaalna (server ke baghair). Na ho sake to null -> server.
+class LocalExtract {
+  LocalExtract._();
+
+  static const directPrefix = 'direct:';
+
+  static bool isYouTube(String u) {
+    final h = (Uri.tryParse(u)?.host ?? '').toLowerCase();
+    return h.endsWith('youtube.com') || h == 'youtu.be' || h.endsWith('.youtu.be');
+  }
+
+  static bool isX(String u) {
+    final h = (Uri.tryParse(u)?.host ?? '').toLowerCase();
+    return (h.endsWith('twitter.com') || h == 'x.com' || h.endsWith('.x.com')) && u.contains('/status');
+  }
+
+  static Future<VideoInfo?> tryInfo(String url) async {
+    try {
+      if (isYouTube(url)) return await _youtube(url);
+      if (isX(url)) return await _x(url);
+    } catch (_) {}
+    return null;
+  }
+
+  static String _fmtDur(Duration? d) {
+    if (d == null) return '';
+    final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
+    final ss = s.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$ss' : '$m:$ss';
+  }
+
+  static String _mb(int b) => b <= 0 ? '' : '${(b / 1048576).toStringAsFixed(1)} MB';
+
+  // ---------- YouTube ----------
+  static Future<VideoInfo?> _youtube(String url) async {
+    final yt = YoutubeExplode();
+    try {
+      final video = await yt.videos.get(url);
+      final manifest = await yt.videos.streamsClient.getManifest(video.id);
+      final qs = <Quality>[];
+      final muxed = manifest.muxed.toList()
+        ..sort((a, b) => b.videoResolution.height.compareTo(a.videoResolution.height));
+      final seen = <int>{};
+      for (final m in muxed) {
+        final hgt = m.videoResolution.height;
+        if (!seen.add(hgt)) continue;
+        qs.add(Quality('$directPrefix${m.container.name}|${m.url}', '${hgt}p (phone)', _mb(m.size.totalBytes)));
+      }
+      final audio = manifest.audioOnly.where((a) => a.container.name == 'mp4').toList();
+      if (audio.isNotEmpty) {
+        audio.sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
+        final a = audio.first;
+        qs.add(Quality('${directPrefix}m4a|${a.url}', 'Audio M4A (phone)', _mb(a.size.totalBytes)));
+      }
+      if (qs.isEmpty) return null;
+      // Zyada quality (1080p) aur MP3 server se
+      qs.addAll(const [
+        Quality('1080', '1080p HD (server)'),
+        Quality('720', '720p (server)'),
+        Quality('audio', 'MP3 (server)'),
+      ]);
+      return VideoInfo(
+        url: url,
+        title: video.title,
+        thumbnail: video.thumbnails.highResUrl,
+        uploader: video.author,
+        duration: _fmtDur(video.duration),
+        platform: 'YouTube',
+        qualities: qs,
+      );
+    } finally {
+      yt.close();
+    }
+  }
+
+  // ---------- X / Twitter ----------
+  static double _nextUp(double x) {
+    final b = ByteData(8)..setFloat64(0, x);
+    final i = b.getInt64(0);
+    b.setInt64(0, x >= 0 ? i + 1 : i - 1);
+    return b.getFloat64(0);
+  }
+
+  /// JavaScript ka Number.toString(36) (fraction ke saath)
+  static String _radix36(double v) {
+    const ch = '0123456789abcdefghijklmnopqrstuvwxyz';
+    var ip = v.floor();
+    var fp = v - ip;
+    var delta = max(0.5 * (_nextUp(v) - v), _nextUp(0.0));
+    final frac = StringBuffer();
+    if (fp >= delta) {
+      do {
+        fp *= 36;
+        delta *= 36;
+        final d = fp.floor();
+        frac.write(ch[d]);
+        fp -= d;
+      } while (fp >= delta && frac.length < 30);
+    }
+    var ints = '';
+    if (ip == 0) ints = '0';
+    while (ip > 0) {
+      ints = ch[ip % 36] + ints;
+      ip ~/= 36;
+    }
+    return frac.isEmpty ? ints : '$ints.$frac';
+  }
+
+  static String xToken(String id) =>
+      _radix36((double.parse(id) / 1e15) * pi).replaceAll(RegExp(r'(0+|\.)'), '');
+
+  static Future<VideoInfo?> _x(String url) async {
+    final id = RegExp(r'status(?:es)?/(\d+)').firstMatch(url)?.group(1);
+    if (id == null) return null;
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 30),
+      headers: {'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36'},
+    ));
+    Map? data;
+    for (final tok in [xToken(id), 'a']) {
+      try {
+        final r = await dio.get('https://cdn.syndication.twimg.com/tweet-result',
+            queryParameters: {'id': id, 'lang': 'en', 'token': tok});
+        if (r.data is Map) {
+          data = r.data as Map;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (data == null) return null;
+    final variants = <Map>[];
+    void collect(dynamic m) {
+      if (m is! Map) return;
+      final vi = m['video_info'] ?? m['videoInfo'];
+      final vs = (vi is Map ? vi['variants'] : null) ?? m['variants'];
+      if (vs is List) {
+        for (final v in vs) {
+          if (v is Map) variants.add(v);
+        }
+      }
+    }
+
+    final md = data['mediaDetails'];
+    if (md is List) md.forEach(collect);
+    collect(data['video']);
+    final mp4 = variants
+        .where((v) => '${v['content_type'] ?? v['type'] ?? ''}'.contains('mp4') && (v['url'] ?? v['src']) != null)
+        .toList()
+      ..sort((a, b) => ((b['bitrate'] ?? 0) as num).compareTo((a['bitrate'] ?? 0) as num));
+    if (mp4.isEmpty) return null;
+    final qs = <Quality>[];
+    final seenUrls = <String>{};
+    for (final v in mp4) {
+      final u = (v['url'] ?? v['src']).toString();
+      if (!seenUrls.add(u)) continue;
+      final res = RegExp(r'/(\d+)x(\d+)/').firstMatch(u);
+      final label = res != null ? '${min(int.parse(res.group(1)!), int.parse(res.group(2)!))}p' : 'Video';
+      qs.add(Quality('${directPrefix}mp4|$u', '$label (phone)'));
+    }
+    qs.add(const Quality('audio', 'MP3 (server)'));
+    final user = data['user'] is Map ? (data['user']['name'] ?? '').toString() : '';
+    var text = (data['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
+    if (text.length > 80) text = text.substring(0, 80);
+    String thumb = '';
+    if (md is List && md.isNotEmpty && md.first is Map) thumb = (md.first['media_url_https'] ?? '').toString();
+    return VideoInfo(
+      url: url,
+      title: text.isEmpty ? 'X video $id' : text,
+      thumbnail: thumb,
+      uploader: user,
+      duration: '',
+      platform: 'X / Twitter',
+      qualities: qs,
+    );
+  }
+}

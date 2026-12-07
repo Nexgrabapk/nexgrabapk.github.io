@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'api.dart';
 import 'bg.dart';
+import 'local_extract.dart';
 import 'settings.dart';
 import 'tor.dart';
 
@@ -62,6 +63,7 @@ class DownloadItem {
         'path': path,
         'error': error,
         'createdAt': createdAt,
+        'qid': qid,
       };
 
   static DownloadItem fromJson(Map<String, dynamic> j) {
@@ -86,7 +88,7 @@ class DownloadItem {
       path: j['path'] ?? '',
       error: j['error'] ?? '',
       createdAt: j['createdAt'] ?? 0,
-    );
+    )..qid = (j['qid'] ?? 'best').toString();
   }
 }
 
@@ -223,7 +225,10 @@ class Downloads extends ChangeNotifier {
   }
 
   void retry(DownloadItem old) {
-    final qid = _qualityIdFromLabel(old.quality);
+    // Phone wale links expire ho jate hain - retry par server se
+    final qid = old.qid.startsWith(LocalExtract.directPrefix) || old.qid.isEmpty
+        ? _qualityIdFromLabel(old.quality)
+        : old.qid;
     items.remove(old);
     final info = VideoInfo(
       url: old.url,
@@ -269,7 +274,8 @@ class Downloads extends ChangeNotifier {
     try {
       final dir = await saveDir();
       final url = Api.downloadUrl(item.url, qid);
-      final direct = url == item.url;
+      final local = qid.startsWith(LocalExtract.directPrefix);
+      final direct = url == item.url || local;
       if (Api.isOnion(url) && direct) {
         item.error = '';
         final ok = await Tor.I.ensure();
@@ -280,7 +286,11 @@ class Downloads extends ChangeNotifier {
       }
       final dio = _dioFor(url);
       String fallbackExt = qid == 'audio' ? '.mp3' : '.mp4';
-      if (direct) {
+      if (local) {
+        final rest = qid.substring(LocalExtract.directPrefix.length);
+        final ext = rest.split('|').first;
+        fallbackExt = '.${ext == 'm4a' ? 'm4a' : ext}';
+      } else if (direct) {
         final p = Uri.parse(item.url).path;
         final dot = p.lastIndexOf('.');
         if (dot > 0 && p.length - dot <= 6) fallbackExt = p.substring(dot);

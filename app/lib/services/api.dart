@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import '../config.dart';
+import 'local_extract.dart';
 import 'settings.dart';
 
 class Quality {
@@ -128,6 +129,9 @@ class Api {
 
   static Future<VideoInfo> fetchInfo(String url) async {
     if (isDirect(url)) return directInfo(url);
+    // Pehle phone par khud (server ki zaroorat nahi)
+    final local = await LocalExtract.tryInfo(url);
+    if (local != null) return local;
     try {
       final r = await dio.get('${Settings.server}/api/info', queryParameters: {'url': url});
       final d = r.data is Map ? r.data as Map : <String, dynamic>{};
@@ -163,6 +167,11 @@ class Api {
 
   /// Woh link jahan se file download hogi.
   static String downloadUrl(String url, String quality) {
+    if (quality.startsWith(LocalExtract.directPrefix)) {
+      final rest = quality.substring(LocalExtract.directPrefix.length);
+      final bar = rest.indexOf('|');
+      return bar >= 0 ? rest.substring(bar + 1) : rest;
+    }
     if (quality == 'original' && (!isOnion(url) || hasOwnTor)) return url;
     final q = Uri.encodeQueryComponent(url);
     return '${Settings.server}/api/download?url=$q&q=$quality';

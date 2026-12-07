@@ -40,7 +40,7 @@ class DownloadsScreen extends StatelessWidget {
                   const Spacer(),
                   TextButton.icon(
                     style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                    onPressed: () => Downloads.I.clearFinished(),
+                    onPressed: () => askRemove(context, Downloads.I.items.where((e) => !e.active).toList()),
                     icon: const Icon(Icons.cleaning_services_rounded, size: 16),
                     label: const Text('Clear list', style: TextStyle(fontSize: 12)),
                   ),
@@ -174,13 +174,10 @@ class _Tile extends StatelessWidget {
           icon: const Icon(Icons.more_vert_rounded, color: NX.muted, size: 20),
           color: NX.card2,
           onSelected: (v) {
-            if (v == 'remove') Downloads.I.remove(item);
-            if (v == 'delete') Downloads.I.remove(item, deleteFile: true);
+            if (v == 'remove') askRemove(context, [item]);
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(value: 'remove', child: Text('List se hatao')),
-            if (item.status == DlStatus.done)
-              const PopupMenuItem(value: 'delete', child: Text('File bhi delete karo')),
+            const PopupMenuItem(value: 'remove', child: Text('Hatao...')),
           ],
         ),
       ],
@@ -201,5 +198,35 @@ Future<void> shareItem(BuildContext context, DownloadItem item) async {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Share nahi ho saka: $e')));
     }
+  }
+}
+
+/// Hatane se pehle poochta hai: sirf list se, ya phone se file bhi delete.
+Future<void> askRemove(BuildContext context, List<DownloadItem> list) async {
+  if (list.isEmpty) return;
+  final hasFile = list.any((e) => e.status == DlStatus.done && e.path.isNotEmpty);
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      backgroundColor: NX.card,
+      title: Text(list.length == 1 ? 'Hatana hai?' : '${list.length} items hatane hain?'),
+      content: Text(hasFile
+          ? 'Sirf NexGrab ki list se hatana hai, ya phone se file bhi delete karni hai?'
+          : 'NexGrab ki list se hata dein?'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(c, 'list'), child: const Text('Sirf list se')),
+        if (hasFile)
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: NX.red),
+            onPressed: () => Navigator.pop(c, 'file'),
+            child: const Text('File bhi delete'),
+          ),
+      ],
+    ),
+  );
+  if (choice == null) return;
+  for (final it in list) {
+    await Downloads.I.remove(it, deleteFile: choice == 'file');
   }
 }
