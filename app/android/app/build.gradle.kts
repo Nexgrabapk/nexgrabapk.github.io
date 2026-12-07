@@ -22,13 +22,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // Sirf asli phones (32 + 64 bit) - APK chhoti rahe
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     // yt-dlp (python) apni files native libs se nikaalta hai
     packaging {
-        jniLibs { useLegacyPackaging = true }
+        jniLibs {
+            useLegacyPackaging = true
+            // Sirf asli phones (32 + 64 bit) - emulator wali files nikaal do, APK chhoti rahe
+            excludes += listOf("lib/x86/**", "lib/x86_64/**")
+        }
     }
 
     // Release key: GitHub par secret se aati hai (key.properties). Na ho to debug key.
