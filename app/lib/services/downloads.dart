@@ -54,6 +54,11 @@ class DownloadItem {
   double? pct;
   /// 'convert' jab H.264 mein badal rahi ho
   String stage = '';
+  /// Kitne hisson (connections) mein ek saath aa rahi hai, aur speed (bytes/second)
+  int parts = 1;
+  int speed = 0;
+  int _sr = 0;
+  DateTime? _st;
   /// Net tootne par khud dobara koshish (max 3, Tor par 6)
   int tries = 0;
   DateTime? retryAt;
@@ -136,6 +141,24 @@ class Downloads extends ChangeNotifier {
 
   void _changed({bool force = true}) {
     final now = DateTime.now();
+    for (final it in items) {
+      if (it.status != DlStatus.downloading) {
+        it.speed = 0;
+        it._st = null;
+        continue;
+      }
+      if (it._st == null) {
+        it._st = now;
+        it._sr = it.received;
+      } else {
+        final ms = now.difference(it._st!).inMilliseconds;
+        if (ms >= 1000) {
+          it.speed = ((it.received - it._sr) * 1000 / ms).round().clamp(0, 1 << 40);
+          it._st = now;
+          it._sr = it.received;
+        }
+      }
+    }
     if (force || now.difference(_lastNotify).inMilliseconds > 400) {
       _lastNotify = now;
       notifyListeners();
@@ -364,6 +387,7 @@ class Downloads extends ChangeNotifier {
         done = await _segmented(item, dio, url, nameFor);
       }
       if (!done) {
+        item.parts = 1;
         await dio.download(
           url,
           (Headers h) {
@@ -441,7 +465,7 @@ class Downloads extends ChangeNotifier {
     final tor = item.qid.startsWith('ytdlp-tor:');
     final max = tor ? 6 : 3;
     // Tor par 403 = us exit IP ko site ne roka; naye raaste se dobara
-    final blocked = tor && RegExp(r'HTTP Error 4(03|10|29)|Forbidden').hasMatch(item.error);
+    final blocked = tor && RegExp(r'HTTP Error 4(03|10|29)|Forbidden|File nahi bani|fragment|timed out', caseSensitive: false).hasMatch(item.error);
     if (item.status == DlStatus.cancelled || item.tries >= max || !(_netError(item.error) || blocked)) return false;
     item.tries++;
     item.status = DlStatus.queued;
@@ -461,6 +485,7 @@ class Downloads extends ChangeNotifier {
       }
       item.status = DlStatus.downloading;
       item.pct = 0;
+      item.parts = viaTor ? 4 : Settings.connections * 2;
       _changed();
       final temp = await YtDlp.download(item.id, item.url, q,
           proxy: viaTor ? Tor.I.proxyFor('${item.id}-${item.tries}') : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
@@ -534,6 +559,7 @@ class Downloads extends ChangeNotifier {
     if (total < 2 * 1024 * 1024) return false; // chhoti file: seedha
 
     final n = Settings.connections;
+    item.parts = n;
     final size = (total / n).ceil();
     final got = List<int>.filled(n, 0);
     item.path = path;

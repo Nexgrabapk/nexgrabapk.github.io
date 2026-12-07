@@ -60,6 +60,14 @@ class _Tile extends StatelessWidget {
   final DownloadItem item;
   const _Tile({required this.item});
 
+  /// "⚡ 8 hisse • 1.2 MB/s" - parallel download nazar aaye
+  String _extra() {
+    final b = StringBuffer();
+    if (item.parts > 1) b.write('\n⚡ ${item.parts} hisse ek saath');
+    if (item.speed > 0) b.write('${item.parts > 1 ? ' • ' : '\n'}${fmtBytes(item.speed)}/s');
+    return b.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     final (String status, Color color) = switch (item.status) {
@@ -70,11 +78,11 @@ class _Tile extends StatelessWidget {
               ? (item.stage == 'convert'
                   ? 'H.264 mein convert: ${(item.pct! * 100).toStringAsFixed(0)}%'
                   : item.total > 0
-                      ? '${(item.pct! * 100).toStringAsFixed(0)}% • ${fmtBytes(item.received)} / ${fmtBytes(item.total)}'
-                      : '${(item.pct! * 100).toStringAsFixed(0)}%')
+                      ? '${(item.pct! * 100).toStringAsFixed(0)}% • ${fmtBytes(item.received)} / ${fmtBytes(item.total)}${_extra()}'
+                      : '${(item.pct! * 100).toStringAsFixed(0)}%${_extra()}')
               : item.total > 0
-              ? '${fmtBytes(item.received)} / ${fmtBytes(item.total)}'
-              : fmtBytes(item.received),
+              ? '${fmtBytes(item.received)} / ${fmtBytes(item.total)}${_extra()}'
+              : '${fmtBytes(item.received)}${_extra()}',
           NX.cyan
         ),
       DlStatus.done => ('Mukammal • ${fmtBytes(item.total)}', NX.green),
@@ -110,7 +118,7 @@ class _Tile extends StatelessWidget {
                     Text('${item.platform} • ${item.quality}',
                         style: const TextStyle(color: NX.muted, fontSize: 11.5)),
                     Text(status,
-                        maxLines: 2,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: color, fontSize: 11.5)),
                   ],

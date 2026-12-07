@@ -75,6 +75,8 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
             r.addOption("--retries", "15")
             r.addOption("--fragment-retries", "40")
             r.addOption("--retry-sleep", "3")
+            // Tor par koi hissa na aaye to chupke se adhoori file na bane - saaf error, phir naye raaste se
+            r.addOption("--abort-on-unavailable-fragments")
         } else {
             r.addOption("--socket-timeout", "40")
             r.addOption("--retries", "5")
@@ -202,15 +204,21 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                         r.addOption("-S", "vcodec:h264,res,acodec:aac")
                         r.addOption("--merge-output-format", "mp4")
                     }
-                    YoutubeDL.getInstance().execute(r, id) { progress, eta, line ->
+                    val resp = YoutubeDL.getInstance().execute(r, id) { progress, eta, line ->
                         main.post {
                             try { channel.invokeMethod("progress", mapOf("id" to id, "p" to progress.toDouble(), "eta" to eta, "line" to (line ?: ""))) } catch (_: Throwable) {}
                         }
                     }
-                    val file = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
-                        ?.maxByOrNull { it.length() }
+                    val file = dir.walkTopDown().filter {
+                        it.isFile && it.length() > 0 && !it.name.contains(".part") && !it.name.endsWith(".ytdl") &&
+                            !it.name.endsWith(".txt") && !it.name.endsWith(".json")
+                    }.maxByOrNull { it.length() }
                     if (file == null) {
-                        main.post { result.error("ytdlp", "File nahi bani", null) }
+                        // Agli koshish bilkul naye sire se
+                        dir.deleteRecursively()
+                        val log = (resp.err + "\n" + resp.out).lines().map { it.trim() }
+                            .filter { it.isNotEmpty() && !it.startsWith("[download]") }.takeLast(3).joinToString(" | ")
+                        main.post { result.error("ytdlp", "File nahi bani (net toota). ${log.take(250)}", null) }
                     } else {
                         var out = file
                         if (q != "audio" && call.argument<Boolean>("h264") != false && needsConvert(file)) {
