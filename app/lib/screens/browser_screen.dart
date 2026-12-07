@@ -88,9 +88,17 @@ class BrowserScreen extends StatefulWidget {
 }
 
 class BrowserScreenState extends State<BrowserScreen> {
-  static const home = 'https://www.google.com';
-  final List<_Tab> _tabs = [];
+  static const normalHome = 'https://www.google.com';
+  // Tor Browser ka home: DuckDuckGo ka .onion (privacy search)
+  static const torHome = 'https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/';
+  String get home => _torMode ? torHome : normalHome;
+
+  /// Tor Browser mode: alag tabs, sab Tor se, band karne par history/cookies saaf.
+  bool _torMode = false;
+  List<_Tab> _tabs = [];
   int _cur = 0;
+  List<_Tab> _otherTabs = [];
+  int _otherCur = 0;
   int _nextId = 1;
   final _addr = TextEditingController();
   final _focus = FocusNode();
@@ -103,7 +111,45 @@ class BrowserScreenState extends State<BrowserScreen> {
   @override
   void initState() {
     super.initState();
-    if (_ok) _newTab(home);
+    if (!_ok) return;
+    _newTab(home);
+    Tor.I.addListener(_onTor);
+  }
+
+  void _onTor() {
+    if (!mounted) return;
+    if (Tor.I.webProxy != _torMode) _switchMode(Tor.I.webProxy);
+    setState(() {});
+  }
+
+  /// Normal <-> Tor Browser
+  Future<void> _switchMode(bool tor) async {
+    if (tor == _torMode) return;
+    final leaving = _tabs;
+    final t = _otherTabs, c = _otherCur;
+    _otherTabs = leaving;
+    _otherCur = _cur;
+    _tabs = t;
+    _cur = c;
+    _torMode = tor;
+    if (!tor) {
+      // Tor Browser band: uske tabs, cookies, cache sab saaf (Tor Browser jaisa)
+      for (final tab in _otherTabs) {
+        try {
+          await tab.c.clearCache();
+          await tab.c.clearLocalStorage();
+        } catch (_) {}
+      }
+      _otherTabs = [];
+      _otherCur = 0;
+      try {
+        await WebViewCookieManager().clearCookies();
+      } catch (_) {}
+    }
+    if (_tabs.isEmpty) _newTab(home);
+    if (_cur >= _tabs.length) _cur = _tabs.length - 1;
+    if (mounted) setState(() {});
+    _sync(_tabs[_cur]);
   }
 
   _Tab _newTab(String url) {
@@ -199,7 +245,7 @@ class BrowserScreenState extends State<BrowserScreen> {
     if (t.isEmpty || tab == null) return;
     final looksUrl = !t.contains(' ') && (t.contains('.') || t.startsWith('http'));
     if (!looksUrl) {
-      t = 'https://duckduckgo.com/?q=${Uri.encodeQueryComponent(t)}';
+      t = '${_torMode ? torHome : 'https://duckduckgo.com/'}?q=${Uri.encodeQueryComponent(t)}';
     } else if (!t.startsWith('http://') && !t.startsWith('https://')) {
       t = (t.contains('.onion') ? 'http://' : 'https://') + t;
     }
@@ -220,19 +266,20 @@ class BrowserScreenState extends State<BrowserScreen> {
     try {
       if (Tor.I.webProxy) {
         await Tor.I.setWebProxy(false);
-        _toast('Tor band - normal internet');
+        await _switchMode(false);
+        _toast('Tor Browser band - history aur cookies saaf. Normal browser wapas.');
       } else {
-        _toast('Tor start ho raha hai... (pehli dafa 30-60 second)');
+        _toast('Tor Browser khul raha hai... (pehli dafa 30-60 second)');
         final ok = await Tor.I.ensure();
         if (!ok) {
           _toast('Tor start nahi ho saka, dobara try karein');
         } else if (await Tor.I.setWebProxy(true)) {
-          _toast('🧅 Tor on - browser ab Tor se chal raha hai');
+          await _switchMode(true);
+          _toast('🧅 Tor Browser on - sab traffic Tor se, private');
         } else {
           _toast('Is phone ka WebView Tor proxy support nahi karta. Play Store se "Android System WebView" aur "Chrome" update karein.');
         }
       }
-      await _tab?.c.reload();
     } finally {
       if (mounted) setState(() => _torBusy = false);
     }
@@ -498,6 +545,7 @@ class BrowserScreenState extends State<BrowserScreen> {
 
   @override
   void dispose() {
+    if (_ok) Tor.I.removeListener(_onTor);
     _addr.dispose();
     _focus.dispose();
     super.dispose();
@@ -518,6 +566,29 @@ class BrowserScreenState extends State<BrowserScreen> {
     final n = tab.media.length;
     return Column(
       children: [
+        if (_torMode)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            color: NX.violet.withValues(alpha: 0.25),
+            child: Row(
+              children: [
+                const Text('🧅', style: TextStyle(fontSize: 14)),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text('Tor Browser - private (band karne par sab saaf)',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+                InkWell(
+                  onTap: _torBusy ? null : _toggleTor,
+                  child: const Padding(
+                    padding: EdgeInsets.all(2),
+                    child: Text('Band karo', style: TextStyle(fontSize: 12, color: NX.cyan)),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
           child: Row(
@@ -535,7 +606,7 @@ class BrowserScreenState extends State<BrowserScreen> {
                     onTap: () => _addr.selection = TextSelection(baseOffset: 0, extentOffset: _addr.text.length),
                     style: const TextStyle(fontSize: 13.5),
                     decoration: InputDecoration(
-                      hintText: 'Search ya website likhein',
+                      hintText: _torMode ? 'Tor search ya .onion likhein' : 'Search ya website likhein',
                       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       prefixIcon: Icon(
                         Tor.I.webProxy ? Icons.security_rounded : Icons.public_rounded,
