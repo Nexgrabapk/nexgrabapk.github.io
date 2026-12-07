@@ -141,7 +141,8 @@ class Api {
     String? ytErr;
     if (YtDlp.supported) {
       final onion = isOnion(url);
-      final wantTor = onion || (Settings.torDownloads && Tor.I.isOn);
+      // Tor on ho to sab Tor se (band sites jaise xhamster bhi khulti hain)
+      final wantTor = onion || Tor.I.isOn;
       if (!wantTor) {
         try {
           return YtDlp.toInfo(url, await YtDlp.rawInfo(url));
@@ -149,8 +150,13 @@ class Api {
           ytErr = e.toString().replaceFirst('Exception: ', '');
         }
       }
+      // Instagram: yt-dlp login maange to doosra raasta (public reels)
+      if (ytErr != null && LocalExtract.isInstagram(url)) {
+        final ig = await LocalExtract.instagram(url);
+        if (ig != null) return ig;
+      }
       // .onion, ya mulk mein band video: Tor se dobara
-      if (wantTor || (ytErr != null && YtDlp.isGeoError(ytErr))) {
+      if (wantTor || (ytErr != null && YtDlp.isBlockedError(ytErr))) {
         if (await Tor.I.ensure()) {
           try {
             return YtDlp.toInfo(url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl), viaTor: true);

@@ -3,14 +3,17 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-/// Downloads ke dauran app background mein band na ho (notification).
+/// Downloads ke dauran app background mein band na ho (notification + progress bar).
 class Bg {
   Bg._();
   static const _ch = MethodChannel('nexgrab/bg');
   static bool _running = false;
   static bool _asked = false;
+  static DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+  static String _lastKey = '';
 
-  static Future<void> update(int active) async {
+  /// [progress] 0-100, ya -1 jab pata na ho.
+  static Future<void> update(int active, {String title = 'NexGrab', int progress = -1, bool force = false}) async {
     if (!Platform.isAndroid) return;
     try {
       if (active > 0) {
@@ -22,12 +25,30 @@ class Bg {
             }
           } catch (_) {}
         }
-        await _ch.invokeMethod('start', {'text': '$active download chal rahe hain'});
+        final text = active == 1
+            ? (progress >= 0 ? '$progress% ho gaya' : 'Download ho raha hai...')
+            : '$active downloads chal rahe hain${progress >= 0 ? ' • $progress%' : ''}';
+        final key = '$active|$title|$progress';
+        final now = DateTime.now();
+        if (!force && key == _lastKey) return;
+        if (!force && _running && now.difference(_last).inMilliseconds < 1000) return;
+        _last = now;
+        _lastKey = key;
+        await _ch.invokeMethod('start', {'text': text, 'title': title, 'progress': progress});
         _running = true;
       } else if (_running) {
         await _ch.invokeMethod('stop');
         _running = false;
+        _lastKey = '';
       }
+    } catch (_) {}
+  }
+
+  /// Nayi file Gallery / WhatsApp mein dikhe.
+  static Future<void> scan(String path) async {
+    if (!Platform.isAndroid || path.isEmpty) return;
+    try {
+      await _ch.invokeMethod('scan', {'path': path});
     } catch (_) {}
   }
 }

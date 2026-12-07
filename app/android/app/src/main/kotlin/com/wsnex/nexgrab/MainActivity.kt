@@ -1,6 +1,7 @@
 package com.wsnex.nexgrab
 
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
@@ -60,9 +61,16 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "start" -> {
                         i.putExtra("text", call.argument<String>("text") ?: "Downloads chal rahe hain")
+                        i.putExtra("title", call.argument<String>("title") ?: "NexGrab")
+                        i.putExtra("progress", call.argument<Int>("progress") ?: -1)
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
                     }
                     "stop" -> stopService(i)
+                    // Gallery / WhatsApp ko nayi file batao
+                    "scan" -> {
+                        val path = call.argument<String>("path")
+                        if (path != null) MediaScannerConnection.scanFile(applicationContext, arrayOf(path), null, null)
+                    }
                 }
                 result.success(true)
             } catch (e: Throwable) {

@@ -136,7 +136,22 @@ class Downloads extends ChangeNotifier {
     if (force || now.difference(_lastNotify).inMilliseconds > 250) {
       _lastNotify = now;
       notifyListeners();
+      _notify();
     }
+  }
+
+  /// Notification mein progress bar
+  void _notify() {
+    final run = items.where((e) => e.running).toList();
+    if (run.isEmpty) {
+      Bg.update(activeCount);
+      return;
+    }
+    final ps = run.map((e) => e.progress).whereType<double>().toList();
+    final pct = ps.isEmpty ? -1 : (ps.reduce((a, b) => a + b) / ps.length * 100).round();
+    var t = run.first.title;
+    if (t.length > 40) t = '${t.substring(0, 40)}...';
+    Bg.update(activeCount, title: t, progress: pct);
   }
 
   static Future<Directory> saveDir() async {
@@ -275,12 +290,11 @@ class Downloads extends ChangeNotifier {
       it.status = DlStatus.preparing;
       _run(it);
     }
-    Bg.update(activeCount);
     _changed();
   }
 
   Dio _dioFor(String url) {
-    final viaTor = Tor.I.supported && (Api.isOnion(url) || (Settings.torDownloads && Tor.I.isOn));
+    final viaTor = Tor.I.supported && (Api.isOnion(url) || Tor.I.isOn);
     return viaTor ? Tor.I.dio() : _dio;
   }
 
@@ -297,9 +311,6 @@ class Downloads extends ChangeNotifier {
         item.error = '';
         final ok = await Tor.I.ensure();
         if (!ok) throw Exception('Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
-      }
-      if (Settings.torDownloads && direct && Tor.I.supported && !Tor.I.isOn) {
-        await Tor.I.ensure();
       }
       final dio = _dioFor(url);
       String fallbackExt = qid == 'audio' ? '.mp3' : '.mp4';
@@ -366,6 +377,7 @@ class Downloads extends ChangeNotifier {
       }
       item.status = DlStatus.done;
       if (item.total == 0) item.total = item.received;
+      Bg.scan(item.path);
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
         item.status = DlStatus.cancelled;
@@ -420,6 +432,7 @@ class Downloads extends ChangeNotifier {
       item.total = item.received = await File(dest).length();
       item.pct = null;
       item.status = DlStatus.done;
+      Bg.scan(dest);
     } catch (e) {
       if (item.status != DlStatus.cancelled) {
         item.status = DlStatus.failed;
@@ -550,6 +563,7 @@ class Downloads extends ChangeNotifier {
       try {
         final f = File(item.path);
         if (await f.exists()) await f.delete();
+        Bg.scan(item.path);
       } catch (_) {}
     }
     items.remove(item);

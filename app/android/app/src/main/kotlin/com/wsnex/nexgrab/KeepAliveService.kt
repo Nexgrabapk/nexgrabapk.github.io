@@ -16,6 +16,8 @@ class KeepAliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val text = intent?.getStringExtra("text") ?: "Downloads chal rahe hain"
+        val title = intent?.getStringExtra("title") ?: "NexGrab"
+        val progress = intent?.getIntExtra("progress", -1) ?: -1
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
@@ -28,8 +30,9 @@ class KeepAliveService : Service() {
         )
         val n = NotificationCompat.Builder(this, "nexgrab_bg")
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("NexGrab")
+            .setContentTitle(title)
             .setContentText(text)
+            .setProgress(100, if (progress < 0) 0 else progress, progress < 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pi)

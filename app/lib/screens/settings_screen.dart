@@ -211,16 +211,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         label: Text(Tor.I.webProxy ? 'Tor test karo  •  Browser: Tor se ✓' : 'Tor test karo  •  Browser: normal'),
                       ),
                     ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('Direct downloads bhi Tor se'),
-                    subtitle: const Text('.onion links hamesha Tor se jaate hain'),
-                    value: Settings.torDownloads,
-                    onChanged: (v) {
-                      Settings.setTorDownloads(v);
-                      setState(() {});
-                    },
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Tor on ho to Browser aur saari downloads Tor se jati hain. Band sites (jaise xhamster) Tor off ho tab bhi khud Tor se try hoti hain.',
+                      style: TextStyle(color: NX.muted, fontSize: 12),
+                    ),
                   ),
                 ],
               ),

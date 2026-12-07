@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../services/api.dart';
@@ -67,14 +68,23 @@ const _scanJs = r'''
 
 /// Lamba dabane par image / video download.
 const _holdJs = r'''
-(function(){ if(window.__nxh) return; window.__nxh=1; var t=null;
-function media(el){ for(var k=0; el && k<5; k++, el=el.parentElement){
-  if(el.tagName==='IMG') return {type:'image',url:el.currentSrc||el.src,name:el.alt||el.title||''};
-  if(el.tagName==='VIDEO'){var s=el.currentSrc||el.src||((el.querySelector('source')||{}).src); return {type:'video',url:s,name:el.title||document.title};}
-} return null; }
-document.addEventListener('touchstart',function(e){var m=media(e.target); if(!m||!m.url||/^(blob|data):/.test(m.url)) return;
-  t=setTimeout(function(){ try{NexGrab.postMessage(JSON.stringify(m));}catch(x){} },650);},{passive:true});
-['touchend','touchmove','touchcancel'].forEach(function(n){document.addEventListener(n,function(){clearTimeout(t)},{passive:true});});
+(function(){ if(window.__nxh) return; window.__nxh=1; var t=null, sx=0, sy=0;
+function pick(el){
+  var media=null, link=null;
+  for(var k=0; el && k<8; k++, el=el.parentElement){
+    if(!media && el.tagName==='IMG') media={type:'image',url:el.currentSrc||el.src,name:el.alt||el.title||''};
+    if(!media && el.tagName==='VIDEO'){var s=el.currentSrc||el.src||((el.querySelector('source')||{}).src); media={type:'video',url:s,name:el.title||document.title, poster:el.poster||''};}
+    if(!link && el.tagName==='A' && el.href && /^https?:/.test(el.href)) link={url:el.href,name:(el.innerText||el.title||'').trim().slice(0,100)};
+  }
+  if(media && (!media.url || /^(blob|data):/.test(media.url))) media=null;
+  return (media||link)?{media:media,link:link}:null;
+}
+document.addEventListener('touchstart',function(e){var p=pick(e.target); if(!p) return;
+  var tc=e.touches&&e.touches[0]; sx=tc?tc.clientX:0; sy=tc?tc.clientY:0;
+  t=setTimeout(function(){ try{NexGrab.postMessage(JSON.stringify(p));}catch(x){} },600);},{passive:true});
+document.addEventListener('touchmove',function(e){var tc=e.touches&&e.touches[0]; if(tc && (Math.abs(tc.clientX-sx)>12||Math.abs(tc.clientY-sy)>12)) clearTimeout(t);},{passive:true});
+['touchend','touchcancel'].forEach(function(n){document.addEventListener(n,function(){clearTimeout(t)},{passive:true});});
+document.addEventListener('contextmenu',function(e){ if(pick(e.target)) e.preventDefault(); });
 })();
 ''';
 
@@ -160,8 +170,7 @@ class BrowserScreenState extends State<BrowserScreen> {
       ..addJavaScriptChannel('NexGrab', onMessageReceived: (m) {
         try {
           final j = jsonDecode(m.message) as Map;
-          _confirm(PageMedia(j['type'].toString(), j['url'].toString(), (j['name'] ?? '').toString(),
-              j['type'] == 'image' ? j['url'].toString() : ''));
+          _holdMenu(j['media'] is Map ? j['media'] as Map : null, j['link'] is Map ? j['link'] as Map : null);
         } catch (_) {}
       });
     tab = _Tab(_nextId++, c);
@@ -316,6 +325,87 @@ class BrowserScreenState extends State<BrowserScreen> {
             child: const Text('Download'),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Lamba dabane par menu: naya tab / download / copy (Chrome jaisa)
+  void _holdMenu(Map? media, Map? link) {
+    final linkUrl = link?['url']?.toString();
+    final mUrl = media?['url']?.toString();
+    final isImg = media?['type'] == 'image';
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: NX.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(linkUrl ?? mUrl ?? '', maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: NX.muted, fontSize: 12)),
+            ),
+            if (linkUrl != null)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.tab_rounded, color: NX.cyan),
+                title: const Text('Naye tab mein kholo'),
+                onTap: () {
+                  Navigator.pop(c);
+                  setState(() => _newTab(linkUrl));
+                },
+              ),
+            if (linkUrl != null)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.download_rounded, color: NX.cyan),
+                title: const Text('Link ki video download karo'),
+                onTap: () {
+                  Navigator.pop(c);
+                  if (Api.isDirect(linkUrl)) {
+                    _download(PageMedia('video', linkUrl, (link?['name'] ?? '').toString()));
+                  } else {
+                    widget.onGrab(linkUrl);
+                  }
+                },
+              ),
+            if (mUrl != null)
+              ListTile(
+                dense: true,
+                leading: Icon(isImg ? Icons.image_rounded : Icons.movie_rounded, color: NX.green),
+                title: Text(isImg ? 'Image download karo' : 'Yeh video download karo'),
+                onTap: () {
+                  Navigator.pop(c);
+                  _download(PageMedia(isImg ? 'image' : 'video', mUrl, (media?['name'] ?? '').toString(),
+                      isImg ? mUrl : (media?['poster'] ?? '').toString()));
+                  _toast('Download shuru - Downloads tab dekhein');
+                },
+              ),
+            if (mUrl != null)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: Text(isImg ? 'Image naye tab mein' : 'Video naye tab mein'),
+                onTap: () {
+                  Navigator.pop(c);
+                  setState(() => _newTab(mUrl));
+                },
+              ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.copy_rounded),
+              title: const Text('Link copy karo'),
+              onTap: () {
+                Navigator.pop(c);
+                Clipboard.setData(ClipboardData(text: linkUrl ?? mUrl ?? ''));
+                _toast('Link copy ho gaya');
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'api.dart';
+import 'ytdlp.dart';
 
 /// Phone par khud video nikaalna (server ke baghair). Na ho sake to null -> server.
 class LocalExtract {
@@ -22,12 +23,105 @@ class LocalExtract {
     return (h.endsWith('twitter.com') || h == 'x.com' || h.endsWith('.x.com')) && u.contains('/status');
   }
 
+  static bool isInstagram(String u) {
+    final h = (Uri.tryParse(u)?.host ?? '').toLowerCase();
+    return h.endsWith('instagram.com') && RegExp(r'/(p|reel|reels|tv)/[^/?#]+').hasMatch(u);
+  }
+
   static Future<VideoInfo?> tryInfo(String url) async {
     try {
       if (isYouTube(url)) return await _youtube(url);
       if (isX(url)) return await _x(url);
     } catch (_) {}
     return null;
+  }
+
+  /// Instagram (public reels/posts) login ke baghair - yt-dlp fail ho to.
+  static Future<VideoInfo?> instagram(String url, {Dio? via}) async {
+    final code = RegExp(r'/(?:p|reel|reels|tv)/([^/?#]+)').firstMatch(url)?.group(1);
+    if (code == null) return null;
+    final dio = via ??
+        Dio(BaseOptions(connectTimeout: const Duration(seconds: 25), receiveTimeout: const Duration(seconds: 40)));
+    const ua = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
+    final qs = <Quality>[];
+    var title = '', user = '', thumb = '';
+    final seen = <String>{};
+    var vNo = 0, pNo = 0;
+
+    void addNode(dynamic n) {
+      if (n is! Map) return;
+      if (thumb.isEmpty) thumb = (n['display_url'] ?? '').toString();
+      final v = n['video_url'];
+      if (v is String && v.isNotEmpty && seen.add(v)) {
+        vNo++;
+        qs.add(Quality('${directPrefix}mp4|$v', 'Video $vNo (phone)'));
+      } else if (n['is_video'] != true) {
+        final d = (n['display_url'] ?? '').toString();
+        if (d.isNotEmpty && seen.add(d)) {
+          pNo++;
+          qs.add(Quality('${directPrefix}jpg|$d', 'Photo $pNo (original)'));
+        }
+      }
+    }
+
+    // 1) Public GraphQL (jo yt-dlp bhi use karta hai)
+    try {
+      final vars = Uri.encodeQueryComponent('{"shortcode":"$code"}');
+      final r = await dio.get(
+        'https://www.instagram.com/graphql/query/?doc_id=8845758582119845&variables=$vars',
+        options: Options(headers: {'User-Agent': ua, 'X-IG-App-ID': '936619743392459', 'Referer': 'https://www.instagram.com/'}),
+      );
+      final m = (r.data is Map) ? ((r.data as Map)['data'] as Map?)?['xdt_shortcode_media'] : null;
+      if (m is Map) {
+        user = ((m['owner'] as Map?)?['username'] ?? '').toString();
+        final edges = (((m['edge_media_to_caption'] as Map?)?['edges']) as List?) ?? const [];
+        if (edges.isNotEmpty) title = (((edges.first as Map)['node'] as Map?)?['text'] ?? '').toString();
+        final side = ((m['edge_sidecar_to_children'] as Map?)?['edges']) as List?;
+        if (side != null && side.isNotEmpty) {
+          for (final e in side) {
+            addNode((e as Map)['node']);
+          }
+        } else {
+          addNode(m);
+        }
+      }
+    } catch (_) {}
+
+    // 2) Embed page
+    if (qs.isEmpty) {
+      try {
+        final r = await dio.get<String>('https://www.instagram.com/p/$code/embed/captioned/',
+            options: Options(responseType: ResponseType.plain, headers: {'User-Agent': ua}));
+        final html = r.data ?? '';
+        String unesc(String x) => x.replaceAll(r'\u0026', '&').replaceAll(r'\/', '/').replaceAll('&amp;', '&');
+        for (final m in RegExp(r'"video_url\\?":\\?"([^"\\]+)').allMatches(html)) {
+          final v = unesc(m.group(1)!);
+          if (v.startsWith('http') && seen.add(v)) {
+            vNo++;
+            qs.add(Quality('${directPrefix}mp4|$v', 'Video $vNo (phone)'));
+          }
+        }
+        if (qs.isEmpty) {
+          final img = RegExp(r'class="EmbeddedMediaImage"[^>]*src="([^"]+)"').firstMatch(html)?.group(1);
+          if (img != null) qs.add(Quality('${directPrefix}jpg|${unesc(img)}', 'Photo 1 (original)'));
+        }
+        thumb = thumb.isNotEmpty ? thumb : (RegExp(r'"display_url\\?":\\?"([^"\\]+)').firstMatch(html)?.group(1) ?? '');
+        thumb = unesc(thumb);
+      } catch (_) {}
+    }
+    if (qs.isEmpty) return null;
+    if (vNo > 0 && YtDlp.supported) qs.add(const Quality('ytdlp:audio', 'MP3 Audio'));
+    title = title.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (title.length > 80) title = title.substring(0, 80);
+    return VideoInfo(
+      url: url,
+      title: title.isEmpty ? 'Instagram $code' : title,
+      thumbnail: thumb,
+      uploader: user,
+      duration: '',
+      platform: 'Instagram',
+      qualities: qs,
+    );
   }
 
   static String _fmtDur(Duration? d) {
@@ -61,12 +155,14 @@ class LocalExtract {
         qs.add(Quality('${directPrefix}m4a|${a.url}', 'Audio M4A (phone)', _mb(a.size.totalBytes)));
       }
       if (qs.isEmpty) return null;
-      // Zyada quality (1080p) aur MP3 server se
-      qs.addAll(const [
-        Quality('1080', '1080p HD (server)'),
-        Quality('720', '720p (server)'),
-        Quality('audio', 'MP3 (server)'),
-      ]);
+      // Baqi saari qualities (1080p..360p) + MP3: Android par phone ka yt-dlp, warna server
+      final pre = YtDlp.supported ? 'ytdlp:' : '';
+      final tag = YtDlp.supported ? '' : ' (server)';
+      final have = qs.map((q) => q.label.split('p').first).toSet();
+      for (final h in const [1080, 720, 480, 360]) {
+        if (!have.contains('$h')) qs.add(Quality('$pre$h', '${h}p$tag'));
+      }
+      qs.add(Quality('${pre}audio', 'MP3$tag'));
       return VideoInfo(
         url: url,
         title: video.title,
@@ -190,7 +286,7 @@ class LocalExtract {
     qs
       ..clear()
       ..addAll(ordered);
-    if (vNo > 0) qs.add(const Quality('audio', 'MP3 (server)'));
+    if (vNo > 0) qs.add(Quality(YtDlp.supported ? 'ytdlp:audio' : 'audio', YtDlp.supported ? 'MP3 Audio' : 'MP3 (server)'));
     final user = data['user'] is Map ? (data['user']['name'] ?? '').toString() : '';
     var text = (data['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
     if (text.length > 80) text = text.substring(0, 80);

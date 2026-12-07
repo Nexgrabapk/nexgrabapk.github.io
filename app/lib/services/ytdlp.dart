@@ -34,6 +34,14 @@ class YtDlp {
     return _geoWords.any(l.contains);
   }
 
+  /// Mulk mein band site / connection kat gaya -> Tor se dobara
+  static bool isBlockedError(String e) {
+    final l = e.toLowerCase();
+    return isGeoError(e) ||
+        const ['rabta nahi', 'unable to download', 'connection', 'timed out', 'reset', 'refused', 'ssl', 'resolve', 'network', 'errno']
+            .any(l.contains);
+  }
+
   static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {
     _wire();
     try {
