@@ -25,6 +25,7 @@ class Tor extends ChangeNotifier {
   bool webProxy = false;
 
   bool get supported => Platform.isAndroid;
+  String get proxyUrl => 'socks5://127.0.0.1:$socksPort';
   bool get isOn => state == 'on';
   bool get isStarting => state == 'starting';
 

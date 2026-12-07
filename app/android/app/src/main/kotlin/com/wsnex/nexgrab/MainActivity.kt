@@ -48,6 +48,11 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        // Phone ke andar yt-dlp
+        val ytCh = MethodChannel(messenger, "nexgrab/ytdlp")
+        val yt = YtDlpBridge(applicationContext, ytCh)
+        ytCh.setMethodCallHandler { call, result -> yt.handle(call, result) }
+
         // Background downloads
         MethodChannel(messenger, "nexgrab/bg").setMethodCallHandler { call, result ->
             try {

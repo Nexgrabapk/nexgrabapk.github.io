@@ -22,6 +22,13 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Sirf asli phones (32 + 64 bit) - APK chhoti rahe
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+    }
+
+    // yt-dlp (python) apni files native libs se nikaalta hai
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
 
     // Release key: GitHub par secret se aati hai (key.properties). Na ho to debug key.
@@ -70,4 +77,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
+    // Phone ke andar yt-dlp + ffmpeg (server ki zaroorat nahi) - 1000+ sites
+    implementation("io.github.junkfood02.youtubedl-android:library:0.17.+")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.17.+")
 }

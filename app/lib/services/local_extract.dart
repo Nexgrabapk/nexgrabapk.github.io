@@ -136,7 +136,7 @@ class LocalExtract {
         }
       } catch (_) {}
     }
-    if (data == null) return null;
+    if (data == null) return await _fx(id, url, dio);
     // Post ki saari media: videos/GIF (har ek alag), quote wali post bhi, aur photos.
     final qs = <Quality>[];
     final seenUrls = <String>{};
@@ -184,7 +184,7 @@ class LocalExtract {
 
     fromTweet(data);
     fromTweet(data['quoted_tweet']);
-    if (qs.isEmpty) return null;
+    if (qs.isEmpty) return await _fx(id, url, dio);
     // Videos pehle, phir photos
     final ordered = [...qs.where((q) => !q.label.startsWith('Photo')), ...qs.where((q) => q.label.startsWith('Photo'))];
     qs
@@ -203,5 +203,62 @@ class LocalExtract {
       platform: 'X / Twitter',
       qualities: qs,
     );
+  }
+
+  /// Doosra raasta: fxtwitter API (sensitive / naye posts jahan syndication na chale)
+  static Future<VideoInfo?> _fx(String id, String url, Dio dio) async {
+    try {
+      final r = await dio.get('https://api.fxtwitter.com/status/$id');
+      final t = (r.data is Map) ? (r.data as Map)['tweet'] : null;
+      if (t is! Map) return null;
+      final qs = <Quality>[];
+      String thumb = '';
+      void addFrom(Map tw) {
+        final media = tw['media'];
+        if (media is! Map) return;
+        final vids = media['videos'];
+        if (vids is List) {
+          var n = 0;
+          for (final v in vids) {
+            if (v is! Map || v['url'] == null) continue;
+            n++;
+            if (thumb.isEmpty) thumb = (v['thumbnail_url'] ?? '').toString();
+            final w = (v['width'] ?? 0) as num, h = (v['height'] ?? 0) as num;
+            final q = (w > 0 && h > 0) ? '${min(w, h).round()}p' : 'MP4';
+            final tag = v['type'] == 'gif' ? 'GIF' : 'Video';
+            qs.add(Quality('${directPrefix}mp4|${v['url']}', '$tag $n - $q (phone)'));
+          }
+        }
+        final photos = media['photos'];
+        if (photos is List) {
+          var n = 0;
+          for (final p in photos) {
+            if (p is! Map || p['url'] == null) continue;
+            n++;
+            if (thumb.isEmpty) thumb = p['url'].toString();
+            final u = p['url'].toString();
+            qs.add(Quality('$directPrefix${u.toLowerCase().contains('.png') ? 'png' : 'jpg'}|$u', 'Photo $n (original)'));
+          }
+        }
+      }
+
+      addFrom(t);
+      if (t['quote'] is Map) addFrom(t['quote'] as Map);
+      if (qs.isEmpty) return null;
+      var text = (t['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
+      if (text.length > 80) text = text.substring(0, 80);
+      final author = t['author'] is Map ? ((t['author'] as Map)['name'] ?? '').toString() : '';
+      return VideoInfo(
+        url: url,
+        title: text.isEmpty ? 'X post $id' : text,
+        thumbnail: thumb,
+        uploader: author,
+        duration: '',
+        platform: 'X / Twitter',
+        qualities: qs,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 }

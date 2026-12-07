@@ -11,6 +11,7 @@ import 'bg.dart';
 import 'local_extract.dart';
 import 'settings.dart';
 import 'tor.dart';
+import 'ytdlp.dart';
 
 enum DlStatus { queued, preparing, downloading, done, failed, cancelled }
 
@@ -44,11 +45,14 @@ class DownloadItem {
     required this.createdAt,
   });
 
-  double? get progress => total > 0 ? (received / total).clamp(0.0, 1.0) : null;
+  double? get progress => pct ?? (total > 0 ? (received / total).clamp(0.0, 1.0) : null);
   bool get active =>
       status == DlStatus.queued || status == DlStatus.preparing || status == DlStatus.downloading;
   bool get running => status == DlStatus.preparing || status == DlStatus.downloading;
   String qid = 'best';
+  /// yt-dlp downloads ka percent (0-1)
+  double? pct;
+  bool get isYtdlp => qid.startsWith('ytdlp');
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -234,9 +238,11 @@ class Downloads extends ChangeNotifier {
 
   void retry(DownloadItem old) {
     // Phone wale links expire ho jate hain - retry par server se
-    final qid = old.qid.startsWith(LocalExtract.directPrefix) || old.qid.isEmpty
+    var qid = old.qid.startsWith(LocalExtract.directPrefix) || old.qid.isEmpty
         ? _qualityIdFromLabel(old.quality)
         : old.qid;
+    // Android: retry phone ke yt-dlp se (server ki zaroorat nahi)
+    if (YtDlp.supported && !qid.startsWith('ytdlp') && qid != 'original') qid = 'ytdlp:$qid';
     items.remove(old);
     final info = VideoInfo(
       url: old.url,
@@ -279,6 +285,7 @@ class Downloads extends ChangeNotifier {
   Future<void> _run(DownloadItem item) async {
     item.token = CancelToken();
     final qid = item.qid;
+    if (item.isYtdlp) return _runYtdlp(item);
     try {
       final dir = await saveDir();
       final url = Api.downloadUrl(item.url, qid);
@@ -354,6 +361,51 @@ class Downloads extends ChangeNotifier {
       }
     }
     item.token = null;
+    _pump();
+    await _save();
+  }
+
+  /// Phone ke andar yt-dlp se download, phir Downloads/NexGrab mein asli naam ke saath.
+  Future<void> _runYtdlp(DownloadItem item) async {
+    final viaTor = item.qid.startsWith('ytdlp-tor:');
+    final q = item.qid.substring(item.qid.indexOf(':') + 1);
+    try {
+      if (viaTor && !await Tor.I.ensure()) {
+        throw Exception('Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
+      }
+      item.status = DlStatus.downloading;
+      item.pct = 0;
+      _changed();
+      final temp = await YtDlp.download(item.id, item.url, q,
+          proxy: viaTor ? Tor.I.proxyUrl : null, onProgress: (p) {
+        item.pct = p;
+        _changed(force: false);
+      });
+      if (item.status == DlStatus.cancelled) return;
+      final dir = await saveDir();
+      final src = File(temp);
+      final dot = temp.lastIndexOf('.');
+      final ext = dot > 0 ? temp.substring(dot) : (q == 'audio' ? '.mp3' : '.mp4');
+      final dest = _uniquePath(dir.path, '${_clean(item.title)}$ext');
+      try {
+        await src.rename(dest);
+      } catch (_) {
+        await src.copy(dest);
+        try {
+          await src.delete();
+        } catch (_) {}
+      }
+      item.path = dest;
+      item.total = item.received = await File(dest).length();
+      item.pct = null;
+      item.status = DlStatus.done;
+    } catch (e) {
+      if (item.status != DlStatus.cancelled) {
+        item.status = DlStatus.failed;
+        item.error = e.toString().replaceFirst('Exception: ', '');
+      }
+      item.pct = null;
+    }
     _pump();
     await _save();
   }
@@ -456,6 +508,12 @@ class Downloads extends ChangeNotifier {
   }
 
   void cancel(DownloadItem item) {
+    if (item.isYtdlp && item.running) {
+      item.status = DlStatus.cancelled;
+      YtDlp.cancel(item.id);
+      _changed();
+      return;
+    }
     if (item.status == DlStatus.queued) {
       item.status = DlStatus.cancelled;
       _pump();

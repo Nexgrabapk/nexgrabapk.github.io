@@ -1,0 +1,135 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import 'api.dart';
+
+/// Phone ke andar wala yt-dlp (Android). Server ke baghair 1000+ sites.
+class YtDlp {
+  YtDlp._();
+  static const _ch = MethodChannel('nexgrab/ytdlp');
+  static final Map<String, void Function(double p)> _progress = {};
+  static bool _wired = false;
+
+  static bool get supported => Platform.isAndroid;
+
+  static void _wire() {
+    if (_wired) return;
+    _wired = true;
+    _ch.setMethodCallHandler((call) async {
+      if (call.method == 'progress' && call.arguments is Map) {
+        final a = call.arguments as Map;
+        final p = (a['p'] as num?)?.toDouble() ?? 0;
+        _progress[a['id']]?.call(p.clamp(0, 100) / 100);
+      }
+    });
+  }
+
+  static const _geoWords = ['geo', 'country', 'region', 'location', 'blocked', '403', 'not available in your'];
+  static bool isGeoError(String e) {
+    final l = e.toLowerCase();
+    return _geoWords.any(l.contains);
+  }
+
+  static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {
+    _wire();
+    try {
+      final s = await _ch.invokeMethod<String>('info', {'url': url, 'proxy': proxy});
+      final j = jsonDecode(s ?? '{}');
+      if (j is Map<String, dynamic>) {
+        if (j['_type'] == 'playlist' && j['entries'] is List && (j['entries'] as List).isNotEmpty) {
+          final first = (j['entries'] as List).firstWhere((e) => e is Map, orElse: () => null);
+          if (first is Map<String, dynamic>) return first;
+        }
+        return j;
+      }
+      throw Exception('Video ki details nahi mili');
+    } on PlatformException catch (e) {
+      throw Exception(_nice(e.message ?? 'Video nahi mili'));
+    }
+  }
+
+  static String _nice(String m) {
+    final l = m.toLowerCase();
+    if (l.contains('unsupported url')) return 'Is link mein video nahi mili (site support nahi ya page par video nahi).';
+    if (l.contains('private') || l.contains('login') || l.contains('cookies') || l.contains('sign in')) {
+      return 'Yeh video private / login wali hai.';
+    }
+    if (l.contains('unable to download webpage') || l.contains('timed out') || l.contains('network')) {
+      return 'Site se rabta nahi hua. Internet check karein ya Tor on kar ke try karein.';
+    }
+    return m;
+  }
+
+  static String _fmtDur(dynamic sec) {
+    if (sec is! num || sec <= 0) return '';
+    final s = sec.round(), h = s ~/ 3600, m = (s % 3600) ~/ 60, ss = (s % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$ss' : '$m:$ss';
+  }
+
+  static String _mb(num b) => b <= 0 ? '' : '${(b / 1048576).toStringAsFixed(1)} MB';
+
+  /// yt-dlp info -> VideoInfo. Quality ids: "ytdlp:<q>" ya Tor se "ytdlp-tor:<q>".
+  static VideoInfo toInfo(String url, Map<String, dynamic> d, {bool viaTor = false}) {
+    final pre = viaTor ? 'ytdlp-tor:' : 'ytdlp:';
+    final heights = <int, num>{};
+    final formats = d['formats'];
+    if (formats is List) {
+      for (final f in formats) {
+        if (f is! Map) continue;
+        final h = f['height'];
+        final vc = (f['vcodec'] ?? '').toString();
+        if (h is! int || vc == 'none') continue;
+        final size = (f['filesize'] ?? f['filesize_approx'] ?? 0) as num;
+        heights[h] = (heights[h] ?? 0) > size ? heights[h]! : size;
+      }
+    }
+    final qs = <Quality>[Quality('${pre}best', 'Best')];
+    final top = heights.isEmpty ? 0 : heights.keys.reduce((a, b) => a > b ? a : b);
+    for (final t in const [1080, 720, 480, 360]) {
+      if (top >= t - 60) {
+        final near = heights.keys.where((h) => h <= t + 60).toList();
+        final size = near.isEmpty ? 0 : heights[near.reduce((a, b) => a > b ? a : b)]!;
+        qs.add(Quality('$pre$t', '${t}p', _mb(size)));
+      }
+    }
+    qs.add(Quality('${pre}audio', 'MP3 Audio'));
+    var thumb = (d['thumbnail'] ?? '').toString();
+    if (thumb.isEmpty && d['thumbnails'] is List && (d['thumbnails'] as List).isNotEmpty) {
+      final t = (d['thumbnails'] as List).last;
+      if (t is Map) thumb = (t['url'] ?? '').toString();
+    }
+    return VideoInfo(
+      url: url,
+      title: (d['title'] ?? d['fulltitle'] ?? 'Video').toString(),
+      thumbnail: thumb,
+      uploader: (d['uploader'] ?? d['channel'] ?? '').toString(),
+      duration: _fmtDur(d['duration']),
+      platform: (d['extractor_key'] ?? Api.platformOf(url)).toString() + (viaTor ? ' • Tor' : ''),
+      qualities: qs,
+    );
+  }
+
+  /// Download: temp file ka path wapas (phir Downloads folder mein move hota hai).
+  static Future<String> download(String id, String url, String q,
+      {String? proxy, void Function(double p)? onProgress}) async {
+    _wire();
+    if (onProgress != null) _progress[id] = onProgress;
+    try {
+      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy});
+      if (p == null) throw Exception('File nahi bani');
+      return p;
+    } on PlatformException catch (e) {
+      throw Exception(_nice(e.message ?? 'Download nahi hua'));
+    } finally {
+      _progress.remove(id);
+    }
+  }
+
+  static Future<void> cancel(String id) async {
+    try {
+      await _ch.invokeMethod('cancel', {'id': id});
+    } catch (_) {}
+  }
+}

@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import '../config.dart';
 import 'local_extract.dart';
 import 'settings.dart';
+import 'tor.dart';
+import 'ytdlp.dart';
 
 class Quality {
   final String id; // best, 1080, 720, 480, 360, audio
@@ -100,6 +102,9 @@ class Api {
           return 'Internet ya server se connection nahi ho saka.';
         default:
           final code = e.response?.statusCode;
+          if (code == 502 || code == 503 || code == 504) {
+            return 'NexGrab server abhi band hai. (Yeh sirf extra quality / MP3 ke liye chahiye.)';
+          }
           if (code != null) return 'Server error ($code)';
       }
     }
@@ -132,6 +137,31 @@ class Api {
     // Pehle phone par khud (server ki zaroorat nahi)
     final local = await LocalExtract.tryInfo(url);
     if (local != null) return local;
+    // Phone ke andar yt-dlp (server ki zaroorat nahi) - 1000+ sites
+    String? ytErr;
+    if (YtDlp.supported) {
+      final onion = isOnion(url);
+      final wantTor = onion || (Settings.torDownloads && Tor.I.isOn);
+      if (!wantTor) {
+        try {
+          return YtDlp.toInfo(url, await YtDlp.rawInfo(url));
+        } catch (e) {
+          ytErr = e.toString().replaceFirst('Exception: ', '');
+        }
+      }
+      // .onion, ya mulk mein band video: Tor se dobara
+      if (wantTor || (ytErr != null && YtDlp.isGeoError(ytErr))) {
+        if (await Tor.I.ensure()) {
+          try {
+            return YtDlp.toInfo(url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl), viaTor: true);
+          } catch (e) {
+            ytErr = e.toString().replaceFirst('Exception: ', '');
+          }
+        } else if (onion) {
+          throw ApiException('.onion link ke liye Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
+        }
+      }
+    }
     // Universal: link kisi bhi file ka ho (zip, apk, pdf, video...) to asli naam/type ke saath seedha
     final file = await _probeFile(url);
     if (file != null) return file;
@@ -164,6 +194,8 @@ class Api {
         qualities: qs,
       );
     } catch (e) {
+      // Server band ho to phone wale yt-dlp ka asal error dikhao
+      if (ytErr != null) throw ApiException(ytErr);
       throw ApiException(_err(e));
     }
   }

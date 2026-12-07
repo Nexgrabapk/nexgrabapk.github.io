@@ -65,7 +65,9 @@ class _Tile extends StatelessWidget {
       DlStatus.queued => ('Line mein hai (baqi downloads ke baad)...', NX.muted),
       DlStatus.preparing => ('Tayyar ho raha hai...', NX.violet),
       DlStatus.downloading => (
-          item.total > 0
+          item.pct != null
+              ? '${(item.pct! * 100).toStringAsFixed(0)}%'
+              : item.total > 0
               ? '${fmtBytes(item.received)} / ${fmtBytes(item.total)}'
               : fmtBytes(item.received),
           NX.cyan

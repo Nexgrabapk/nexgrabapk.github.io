@@ -101,10 +101,9 @@ PAGES = [
   sub="Teeno free: phone ke liye APK, PC ke liye Setup, aur browser extension.",
   body=f"""
 <div class="dl">
-<div class="dlc"><h3><span class="ic">📱</span> Android App</h3><p>Browser 🌐 (tabs, page ki har video/image naam ke saath), built-in Tor 🧅, ek saath kai downloads ⚡, background, WhatsApp share. Android 7+.</p>
-<a class="btn" href="{DL}NexGrab-Android.apk">⬇ APK - Har phone</a>
-<a class="btn ghost" href="{DL}NexGrab-Android-arm64.apk">⬇ APK - 64-bit phone (chhoti)</a>
-<a class="alt" href="{DL}NexGrab-Android-arm32.apk">Purana 32-bit phone? Chhoti APK</a></div>
+<div class="dlc"><h3><span class="ic">📱</span> Android App</h3><p>Phone ke andar yt-dlp (server ke baghair 1000+ sites), Browser 🌐 + Tor Browser 🧅, ek saath kai downloads ⚡, asli file name, WhatsApp share. Android 7+.</p>
+<a class="btn" href="{DL}NexGrab-Android.apk">⬇ Android APK (har phone)</a>
+<a class="alt" href="{REL}">Purane versions</a></div>
 <div class="dlc"><h3><span class="ic">💻</span> Windows PC</h3><p>Windows 10 / 11 app. Setup chalao, Next → Install. Andar se extension bhi mil jati hai.</p>
 <a class="btn" href="{DL}NexGrab-Windows-Setup.exe">⬇ Setup .exe</a>
 <a class="alt" href="extension-guide.html">PC app se extension kaise lein?</a></div>
@@ -117,7 +116,7 @@ PAGES = [
 <h2>Windows app kaise install karein</h2>
 <ol><li>Setup .exe download kar ke chalayein.</li><li>Windows "Unknown publisher" dikhaye to <b>More info → Run anyway</b>.</li><li>Next → Install. Desktop par NexGrab icon aa jayega.</li></ol>
 <p class="small">Sab files GitHub Releases se aati hain. Purane versions: <a href="{REL}">Releases</a>.</p>
-""", faq=[("APK kaunsi lun?","Pata na ho to \"Har phone\" wali lein, woh har Android 7+ phone par chalti hai. 64-bit wali chhoti hai; agar \"not compatible\" aaye to Har phone wali lein."),
+""", faq=[("Install nahi ho rahi?","Agar phone mein purani NexGrab hai to pehle use uninstall karein, phir nayi install karein."),
           ("Windows 'Unknown publisher' kyun?","App abhi paid code-signing certificate ke baghair hai. More info → Run anyway dabayein.")]),
  dict(file="extension-guide.html", h1="Extension <b>Install Guide</b>",
   title="How to Install NexGrab Extension in Chrome & Edge - Step by Step Guide",
