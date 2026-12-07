@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../config.dart';
-import '../services/api.dart';
 import '../services/downloads.dart';
 import '../services/extension_export.dart';
 import '../services/settings.dart';
@@ -21,11 +20,8 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final TextEditingController _server = TextEditingController(text: Settings.server);
   String _dir = '...';
   String _quality = Settings.defaultQuality;
-  bool _testing = false;
-  String _status = '';
 
   @override
   void initState() {
@@ -35,30 +31,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  @override
-  void dispose() {
-    _server.dispose();
-    super.dispose();
-  }
-
-  Future<void> _saveServer() async {
-    await Settings.setServer(_server.text);
-    _server.text = Settings.server;
-    await _test();
-  }
-
-  Future<void> _test() async {
-    setState(() {
-      _testing = true;
-      _status = '';
-    });
-    final ok = await Api.ping();
-    if (!mounted) return;
-    setState(() {
-      _testing = false;
-      _status = ok ? 'Server online ✓' : 'Server se rabta nahi hua (HF Space so raha ho to 1 minute baad dobara try karein)';
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,41 +45,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
       children: [
-        _title('Download server'),
-        NxCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _server,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.dns_rounded, color: NX.cyan)),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: NxButton(label: 'Save & test', icon: Icons.check_rounded, busy: _testing, onTap: _saveServer),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
-                      _server.text = AppConfig.defaultServer;
-                      _saveServer();
-                    },
-                    child: const Text('Default'),
-                  ),
-                ],
-              ),
-              if (_status.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(_status,
-                    style: TextStyle(fontSize: 12, color: _status.contains('✓') ? NX.green : NX.red)),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
         _title('Default quality'),
         NxCard(
           child: Wrap(

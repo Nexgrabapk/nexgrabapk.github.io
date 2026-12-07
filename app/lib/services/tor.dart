@@ -26,6 +26,8 @@ class Tor extends ChangeNotifier {
 
   bool get supported => Platform.isAndroid;
   String get proxyUrl => 'socks5://127.0.0.1:$socksPort';
+  /// Har download ka apna Tor raasta (IP poore download mein same rahe). Naya key = naya IP.
+  String proxyFor(String key) => 'socks5://nx${key.hashCode.abs()}:x@127.0.0.1:$socksPort';
   bool get isOn => state == 'on';
   bool get isStarting => state == 'starting';
 

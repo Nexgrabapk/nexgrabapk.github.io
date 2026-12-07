@@ -54,7 +54,7 @@ class DownloadItem {
   double? pct;
   /// 'convert' jab H.264 mein badal rahi ho
   String stage = '';
-  /// Net tootne par khud dobara koshish (max 3)
+  /// Net tootne par khud dobara koshish (max 3, Tor par 6)
   int tries = 0;
   DateTime? retryAt;
   bool get isYtdlp => qid.startsWith('ytdlp');
@@ -438,7 +438,11 @@ class Downloads extends ChangeNotifier {
 
   /// Net toota ho to 5 second baad khud dobara (jahan ruka tha wahin se)
   bool _autoRetry(DownloadItem item) {
-    if (item.status == DlStatus.cancelled || item.tries >= 3 || !_netError(item.error)) return false;
+    final tor = item.qid.startsWith('ytdlp-tor:');
+    final max = tor ? 6 : 3;
+    // Tor par 403 = us exit IP ko site ne roka; naye raaste se dobara
+    final blocked = tor && RegExp(r'HTTP Error 4(03|10|29)|Forbidden').hasMatch(item.error);
+    if (item.status == DlStatus.cancelled || item.tries >= max || !(_netError(item.error) || blocked)) return false;
     item.tries++;
     item.status = DlStatus.queued;
     item.error = '';
@@ -459,9 +463,14 @@ class Downloads extends ChangeNotifier {
       item.pct = 0;
       _changed();
       final temp = await YtDlp.download(item.id, item.url, q,
-          proxy: viaTor ? Tor.I.proxyUrl : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
+          proxy: viaTor ? Tor.I.proxyFor('${item.id}-${item.tries}') : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
         item.pct = p;
         item.stage = stage;
+        final sz = YtDlp.sizes[item.id] ?? 0;
+        if (sz > 0 && stage != 'convert') {
+          item.total = sz;
+          item.received = (sz * p).round();
+        }
         _changed(force: false);
       });
       item.stage = '';

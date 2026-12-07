@@ -63,13 +63,15 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (String status, Color color) = switch (item.status) {
-      DlStatus.queued => (item.tries > 0 ? 'Net toota - dobara koshish ${item.tries}/3...' : 'Line mein hai (baqi downloads ke baad)...', NX.muted),
+      DlStatus.queued => (item.tries > 0 ? 'Rabta toota - naye raaste se dobara (${item.tries})...' : 'Line mein hai (baqi downloads ke baad)...', NX.muted),
       DlStatus.preparing => ('Tayyar ho raha hai...', NX.violet),
       DlStatus.downloading => (
           item.pct != null
               ? (item.stage == 'convert'
                   ? 'H.264 mein convert: ${(item.pct! * 100).toStringAsFixed(0)}%'
-                  : '${(item.pct! * 100).toStringAsFixed(0)}%')
+                  : item.total > 0
+                      ? '${(item.pct! * 100).toStringAsFixed(0)}% • ${fmtBytes(item.received)} / ${fmtBytes(item.total)}'
+                      : '${(item.pct! * 100).toStringAsFixed(0)}%')
               : item.total > 0
               ? '${fmtBytes(item.received)} / ${fmtBytes(item.total)}'
               : fmtBytes(item.received),

@@ -53,9 +53,17 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         r.addOption("--no-warnings")
         r.addOption("--no-check-certificates")
         r.addOption("--geo-bypass")
-        r.addOption("--socket-timeout", "40")
-        r.addOption("--retries", "3")
-        if (!proxy.isNullOrBlank()) r.addOption("--proxy", proxy)
+        if (!proxy.isNullOrBlank()) {
+            r.addOption("--proxy", proxy)
+            r.addOption("--socket-timeout", "90")
+            r.addOption("--retries", "15")
+            r.addOption("--fragment-retries", "40")
+            r.addOption("--retry-sleep", "3")
+        } else {
+            r.addOption("--socket-timeout", "40")
+            r.addOption("--retries", "5")
+            r.addOption("--fragment-retries", "15")
+        }
     }
 
     /** Video H.264 + AAC (MP4) nahi hai to true. */
@@ -156,7 +164,8 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     r.addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
                     r.addOption("--restrict-filenames")
                     r.addOption("--no-mtime")
-                    r.addOption("--concurrent-fragments", "8")
+                    r.addOption("--concurrent-fragments", if (call.argument<String>("proxy").isNullOrBlank()) "8" else "4")
+                    r.addOption("--newline")
                     r.addOption("--continue")
                     val conns = (call.argument<Int>("conns") ?: 8).coerceIn(1, 16)
                     // aria2c (IDM jaisa) - Tor/SOCKS ke saath nahi chalta, tab yt-dlp khud
@@ -177,9 +186,9 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                         r.addOption("-S", "vcodec:h264,res,acodec:aac")
                         r.addOption("--merge-output-format", "mp4")
                     }
-                    YoutubeDL.getInstance().execute(r, id) { progress, eta, _ ->
+                    YoutubeDL.getInstance().execute(r, id) { progress, eta, line ->
                         main.post {
-                            try { channel.invokeMethod("progress", mapOf("id" to id, "p" to progress.toDouble(), "eta" to eta)) } catch (_: Throwable) {}
+                            try { channel.invokeMethod("progress", mapOf("id" to id, "p" to progress.toDouble(), "eta" to eta, "line" to (line ?: ""))) } catch (_: Throwable) {}
                         }
                     }
                     val file = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }

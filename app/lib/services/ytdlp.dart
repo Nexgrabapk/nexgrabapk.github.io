@@ -10,6 +10,16 @@ class YtDlp {
   YtDlp._();
   static const _ch = MethodChannel('nexgrab/ytdlp');
   static final Map<String, void Function(double p, String stage)> _progress = {};
+  /// yt-dlp line se file ka kul size (bytes), id ke hisaab se
+  static final Map<String, int> sizes = {};
+
+  static int _parseSize(String line) {
+    final m = RegExp(r'of\s*~?\s*([\d.]+)\s*(KiB|MiB|GiB|B)').firstMatch(line);
+    if (m == null) return 0;
+    final v = double.tryParse(m.group(1)!) ?? 0;
+    const mul = {'B': 1, 'KiB': 1024, 'MiB': 1048576, 'GiB': 1073741824};
+    return (v * mul[m.group(2)]!).round();
+  }
   static bool _wired = false;
 
   static bool get supported => Platform.isAndroid;
@@ -22,6 +32,8 @@ class YtDlp {
         final a = call.arguments as Map;
         final p = (a['p'] as num?)?.toDouble() ?? 0;
         final stage = (a['stage'] ?? 'download').toString();
+        final sz = _parseSize((a['line'] ?? '').toString());
+        if (sz > 0) sizes[a['id'].toString()] = sz;
         // yt-dlp 0-100 deta hai, converter 0-100 bhi
         _progress[a['id']]?.call(p.clamp(0, 100) / 100, stage);
       }
@@ -91,7 +103,10 @@ class YtDlp {
         final h = f['height'];
         final vc = (f['vcodec'] ?? '').toString();
         if (h is! int || vc == 'none') continue;
-        final size = (f['filesize'] ?? f['filesize_approx'] ?? 0) as num;
+        num size = (f['filesize'] ?? f['filesize_approx'] ?? 0) as num;
+        final dur = d['duration'];
+        final tbr = f['tbr'];
+        if (size <= 0 && dur is num && tbr is num) size = tbr * 1000 / 8 * dur;
         heights[h] = (heights[h] ?? 0) > size ? heights[h]! : size;
       }
     }

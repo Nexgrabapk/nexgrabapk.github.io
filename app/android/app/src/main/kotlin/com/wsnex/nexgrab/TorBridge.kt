@@ -29,7 +29,7 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
         try {
             val rc = TorService.getTorrc(ctx)
             rc.parentFile?.mkdirs()
-            rc.writeText("SocksPort $SOCKS\nHTTPTunnelPort $HTTP\n")
+            rc.writeText("SocksPort $SOCKS IsolateSOCKSAuth\nHTTPTunnelPort $HTTP\nMaxCircuitDirtiness 3600\nCircuitBuildTimeout 30\nLearnCircuitBuildTimeout 0\n")
         } catch (_: Throwable) {}
         state = "starting"; progress = 0; emit()
         val c = object : ServiceConnection {
