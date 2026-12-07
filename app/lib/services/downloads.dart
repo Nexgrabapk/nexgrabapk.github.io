@@ -358,6 +358,11 @@ class Downloads extends ChangeNotifier {
         if (!ok) throw Exception('Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
       }
       final dio = _dioFor(url);
+      final pg = Uri.tryParse(item.url);
+      final hdr = <String, String>{
+        if (local) 'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+        if (local && pg != null && pg.hasScheme) 'Referer': '${pg.scheme}://${pg.host}/',
+      };
       String fallbackExt = qid == 'audio' ? '.mp3' : '.mp4';
       if (local) {
         final rest = qid.substring(LocalExtract.directPrefix.length);
@@ -384,7 +389,7 @@ class Downloads extends ChangeNotifier {
       var done = false;
       // IDM jaisa: direct file ko kai hisson mein ek saath.
       if (direct && Settings.connections > 1) {
-        done = await _segmented(item, dio, url, nameFor);
+        done = await _segmented(item, dio, url, nameFor, hdr: hdr);
       }
       if (!done) {
         item.parts = 1;
@@ -396,6 +401,7 @@ class Downloads extends ChangeNotifier {
           },
           cancelToken: item.token,
           deleteOnError: true,
+          options: Options(headers: hdr),
           onReceiveProgress: (rec, total) {
             item.status = DlStatus.downloading;
             item.received = rec;
@@ -488,7 +494,7 @@ class Downloads extends ChangeNotifier {
       item.parts = viaTor ? 4 : Settings.connections * 2;
       _changed();
       final temp = await YtDlp.download(item.id, item.url, q,
-          proxy: viaTor ? Tor.I.proxyFor('${item.id}-${item.tries}') : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
+          proxy: viaTor ? (item.tries == 0 ? Tor.I.proxyUrl : Tor.I.proxyFor('${item.id}-${item.tries}')) : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
         item.pct = p;
         item.stage = stage;
         final sz = YtDlp.sizes[item.id] ?? 0;
@@ -532,7 +538,8 @@ class Downloads extends ChangeNotifier {
   }
 
   /// Range support ho to file ko N hisson mein parallel download karta hai.
-  Future<bool> _segmented(DownloadItem item, Dio dio, String url, String Function(Headers?) nameFor) async {
+  Future<bool> _segmented(DownloadItem item, Dio dio, String url, String Function(Headers?) nameFor,
+      {Map<String, String> hdr = const {}}) async {
     int total = 0;
     String path = '';
     try {
@@ -540,7 +547,7 @@ class Downloads extends ChangeNotifier {
         url,
         options: Options(
           responseType: ResponseType.stream,
-          headers: {'Range': 'bytes=0-0'},
+          headers: {...hdr, 'Range': 'bytes=0-0'},
           validateStatus: (s) => s != null && s < 400,
         ),
         cancelToken: item.token,
@@ -568,23 +575,53 @@ class Downloads extends ChangeNotifier {
     _changed();
     final parts = <String>[];
     try {
-      await Future.wait(List.generate(n, (i) {
+      final tries = Tor.I.isOn ? 10 : 6;
+      await Future.wait(List.generate(n, (i) async {
         final start = i * size;
         final end = (i == n - 1) ? total - 1 : (start + size - 1);
+        final need = end - start + 1;
         final part = '$path.part$i';
         parts.add(part);
-        return dio.download(
-          url,
-          part,
-          cancelToken: item.token,
-          deleteOnError: true,
-          options: Options(headers: {'Range': 'bytes=$start-$end'}),
-          onReceiveProgress: (rec, _) {
-            got[i] = rec;
-            item.received = got.fold(0, (a, b) => a + b);
-            _changed(force: false);
-          },
-        );
+        final pf = File(part);
+        if (await pf.exists()) await pf.delete();
+        for (var t = 0;; t++) {
+          final have = await pf.exists() ? await pf.length() : 0;
+          if (have >= need) break;
+          final tmp = '$part.t';
+          try {
+            await dio.download(
+              url,
+              tmp,
+              cancelToken: item.token,
+              deleteOnError: true,
+              options: Options(headers: {...hdr, 'Range': 'bytes=${start + have}-$end'}),
+              onReceiveProgress: (rec, _) {
+                got[i] = have + rec;
+                item.received = got.fold(0, (a, b) => a + b);
+                _changed(force: false);
+              },
+            );
+            final o = pf.openWrite(mode: FileMode.append);
+            await o.addStream(File(tmp).openRead());
+            await o.close();
+            await File(tmp).delete();
+          } catch (e) {
+            if (e is DioException && CancelToken.isCancel(e)) rethrow;
+            try {
+              final tf = File(tmp);
+              if (await tf.exists()) {
+                // jitna aaya wo bhi bacha lo
+                final o = pf.openWrite(mode: FileMode.append);
+                await o.addStream(tf.openRead());
+                await o.close();
+                await tf.delete();
+              }
+            } catch (_) {}
+            if (t + 1 >= tries) rethrow;
+            await Future.delayed(Duration(seconds: 2 + t * 2));
+          }
+        }
+        got[i] = need;
       }));
       final out = File(path).openWrite();
       for (final p in parts) {

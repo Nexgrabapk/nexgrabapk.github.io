@@ -110,13 +110,33 @@ class YtDlp {
         heights[h] = (heights[h] ?? 0) > size ? heights[h]! : size;
       }
     }
+    // Seedhi MP4 files (audio+video ek saath, HLS nahi) - height ke hisaab se
+    final prog = <int, Map>{};
+    if (formats is List) {
+      for (final f in formats) {
+        if (f is! Map) continue;
+        final h = f['height'], u = (f['url'] ?? '').toString();
+        final proto = (f['protocol'] ?? '').toString();
+        final ext = (f['ext'] ?? '').toString();
+        if (h is! int || !u.startsWith('http') || !proto.startsWith('http') || proto.contains('m3u8') || proto.contains('dash')) continue;
+        if ((f['vcodec'] ?? '').toString() == 'none' || (f['acodec'] ?? '').toString() == 'none' || ext != 'mp4') continue;
+        prog[h] = f;
+      }
+    }
     final qs = <Quality>[Quality('${pre}best', 'Best')];
     final top = heights.isEmpty ? 0 : heights.keys.reduce((a, b) => a > b ? a : b);
     for (final t in const [1080, 720, 480, 360]) {
       if (top >= t - 60) {
         final near = heights.keys.where((h) => h <= t + 60).toList();
         final size = near.isEmpty ? 0 : heights[near.reduce((a, b) => a > b ? a : b)]!;
-        qs.add(Quality('$pre$t', '${t}p', _mb(size)));
+        // Tor par: seedhi file mile to usi Tor raaste se, hisson mein (IDM jaisa) - yt-dlp dobara site nahi kholta
+        final pn = prog.keys.where((h) => h <= t + 60 && h > t - 100).toList();
+        if (viaTor && pn.isNotEmpty) {
+          final f = prog[pn.reduce((a, b) => a > b ? a : b)]!;
+          qs.add(Quality('direct:mp4|${f['url']}', '${t}p', _mb(size)));
+        } else {
+          qs.add(Quality('$pre$t', '${t}p', _mb(size)));
+        }
       }
     }
     qs.add(Quality('${pre}audio', 'MP3 Audio'));
