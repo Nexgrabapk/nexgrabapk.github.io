@@ -73,12 +73,22 @@ class MainActivity : FlutterActivity() {
         val exec = ContextCompat.getMainExecutor(this)
         try {
             if (on) {
+                // Pehle HTTP tunnel (har WebView par chalta hai, https sites ke liye),
+                // .onion / http sites ke liye SOCKS5 bhi rule mein (jahan support ho).
                 val cfg = try {
-                    ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:${TorBridge.SOCKS}").build()
+                    ProxyConfig.Builder()
+                        .addProxyRule("socks5://127.0.0.1:${TorBridge.SOCKS}")
+                        .build()
                 } catch (e: Throwable) {
-                    ProxyConfig.Builder().addProxyRule("127.0.0.1:${TorBridge.HTTP}").build()
+                    ProxyConfig.Builder().addProxyRule("http://127.0.0.1:${TorBridge.HTTP}").build()
                 }
-                ProxyController.getInstance().setProxyOverride(cfg, exec) { result.success(true) }
+                try {
+                    ProxyController.getInstance().setProxyOverride(cfg, exec) { result.success(true) }
+                } catch (e: Throwable) {
+                    CrashLog.write(applicationContext, "WebView socks proxy", e)
+                    val http = ProxyConfig.Builder().addProxyRule("http://127.0.0.1:${TorBridge.HTTP}").build()
+                    ProxyController.getInstance().setProxyOverride(http, exec) { result.success(true) }
+                }
             } else {
                 ProxyController.getInstance().clearProxyOverride(exec) { result.success(true) }
             }

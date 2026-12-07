@@ -186,6 +186,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: Tor.I.isOn || Tor.I.isStarting,
                     onChanged: (v) => v ? Tor.I.start() : Tor.I.stop(),
                   ),
+                  if (Tor.I.isOn)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final msg = await Tor.I.test();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+                          }
+                        },
+                        icon: const Icon(Icons.verified_user_rounded, size: 18),
+                        label: Text(Tor.I.webProxy ? 'Tor test karo  •  Browser: Tor se ✓' : 'Tor test karo  •  Browser: normal'),
+                      ),
+                    ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,

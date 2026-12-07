@@ -30,7 +30,11 @@ class Tor extends ChangeNotifier {
 
   void _apply(dynamic a) {
     if (a is! Map) return;
+    final was = state;
     state = (a['state'] ?? state).toString();
+    // Tor on hote hi browser bhi khud Tor se chale (alag button dabane ki zaroorat nahi)
+    if (was != 'on' && state == 'on' && !webProxy) setWebProxy(true);
+    if (was == 'on' && state != 'on' && webProxy) setWebProxy(false);
     progress = (a['progress'] is int) ? a['progress'] as int : progress;
     if (a['socks'] is int) socksPort = a['socks'] as int;
     notifyListeners();
@@ -78,6 +82,24 @@ class Tor extends ChangeNotifier {
       return ok;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Tor sach mein chal raha hai? check.torproject.org se pooch kar batata hai.
+  Future<String> test() async {
+    if (!isOn) return 'Tor abhi on nahi hai';
+    try {
+      final r = await dio(receiveTimeout: const Duration(seconds: 60))
+          .get('https://check.torproject.org/api/ip');
+      final d = r.data;
+      if (d is Map) {
+        return d['IsTor'] == true
+            ? 'Tor kaam kar raha hai ✓  (IP: ${d['IP']})'
+            : 'Connection Tor se nahi guzra (IP: ${d['IP']})';
+      }
+      return 'Jawab samajh nahi aaya';
+    } catch (e) {
+      return 'Tor se rabta nahi hua: ${e.toString().split('\n').first}';
     }
   }
 

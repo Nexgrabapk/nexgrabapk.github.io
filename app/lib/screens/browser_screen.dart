@@ -229,7 +229,7 @@ class BrowserScreenState extends State<BrowserScreen> {
         } else if (await Tor.I.setWebProxy(true)) {
           _toast('🧅 Tor on - browser ab Tor se chal raha hai');
         } else {
-          _toast('Is phone ka WebView Tor support nahi karta. Play Store se "Android System WebView" update karein.');
+          _toast('Is phone ka WebView Tor proxy support nahi karta. Play Store se "Android System WebView" aur "Chrome" update karein.');
         }
       }
       await _tab?.c.reload();
