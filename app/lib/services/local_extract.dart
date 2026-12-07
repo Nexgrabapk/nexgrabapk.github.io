@@ -137,44 +137,66 @@ class LocalExtract {
       } catch (_) {}
     }
     if (data == null) return null;
-    final variants = <Map>[];
-    void collect(dynamic m) {
+    // Post ki saari media: videos/GIF (har ek alag), quote wali post bhi, aur photos.
+    final qs = <Quality>[];
+    final seenUrls = <String>{};
+    var vNo = 0, pNo = 0;
+    String thumb = '';
+
+    void fromMedia(dynamic m) {
       if (m is! Map) return;
+      final type = (m['type'] ?? '').toString(); // video, animated_gif, photo
+      if (thumb.isEmpty) thumb = (m['media_url_https'] ?? '').toString();
       final vi = m['video_info'] ?? m['videoInfo'];
       final vs = (vi is Map ? vi['variants'] : null) ?? m['variants'];
-      if (vs is List) {
-        for (final v in vs) {
-          if (v is Map) variants.add(v);
+      if (vs is List && vs.isNotEmpty) {
+        final mp4 = vs
+            .whereType<Map>()
+            .where((v) => '${v['content_type'] ?? v['type'] ?? ''}'.contains('mp4') && (v['url'] ?? v['src']) != null)
+            .toList()
+          ..sort((a, b) => ((b['bitrate'] ?? 0) as num).compareTo((a['bitrate'] ?? 0) as num));
+        if (mp4.isEmpty) return;
+        vNo++;
+        final tag = type == 'animated_gif' ? 'GIF' : 'Video';
+        for (final v in mp4) {
+          final u = (v['url'] ?? v['src']).toString();
+          if (!seenUrls.add(u)) continue;
+          final res = RegExp(r'/(\d+)x(\d+)/').firstMatch(u);
+          final q = res != null ? '${min(int.parse(res.group(1)!), int.parse(res.group(2)!))}p' : 'MP4';
+          qs.add(Quality('${directPrefix}mp4|$u', '$tag $vNo - $q (phone)'));
         }
+      } else if (type == 'photo') {
+        final u = (m['media_url_https'] ?? '').toString();
+        if (u.isEmpty || !seenUrls.add(u)) return;
+        pNo++;
+        final ext = u.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+        final orig = u.contains('?') ? u : '$u?name=orig';
+        qs.add(Quality('$directPrefix$ext|$orig', 'Photo $pNo (original)'));
       }
     }
 
-    final md = data['mediaDetails'];
-    if (md is List) md.forEach(collect);
-    collect(data['video']);
-    final mp4 = variants
-        .where((v) => '${v['content_type'] ?? v['type'] ?? ''}'.contains('mp4') && (v['url'] ?? v['src']) != null)
-        .toList()
-      ..sort((a, b) => ((b['bitrate'] ?? 0) as num).compareTo((a['bitrate'] ?? 0) as num));
-    if (mp4.isEmpty) return null;
-    final qs = <Quality>[];
-    final seenUrls = <String>{};
-    for (final v in mp4) {
-      final u = (v['url'] ?? v['src']).toString();
-      if (!seenUrls.add(u)) continue;
-      final res = RegExp(r'/(\d+)x(\d+)/').firstMatch(u);
-      final label = res != null ? '${min(int.parse(res.group(1)!), int.parse(res.group(2)!))}p' : 'Video';
-      qs.add(Quality('${directPrefix}mp4|$u', '$label (phone)'));
+    void fromTweet(dynamic t) {
+      if (t is! Map) return;
+      final md = t['mediaDetails'];
+      if (md is List) md.forEach(fromMedia);
+      if (t['video'] is Map && vNo == 0) fromMedia(t['video']);
     }
-    qs.add(const Quality('audio', 'MP3 (server)'));
+
+    fromTweet(data);
+    fromTweet(data['quoted_tweet']);
+    if (qs.isEmpty) return null;
+    // Videos pehle, phir photos
+    final ordered = [...qs.where((q) => !q.label.startsWith('Photo')), ...qs.where((q) => q.label.startsWith('Photo'))];
+    qs
+      ..clear()
+      ..addAll(ordered);
+    if (vNo > 0) qs.add(const Quality('audio', 'MP3 (server)'));
     final user = data['user'] is Map ? (data['user']['name'] ?? '').toString() : '';
     var text = (data['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
     if (text.length > 80) text = text.substring(0, 80);
-    String thumb = '';
-    if (md is List && md.isNotEmpty && md.first is Map) thumb = (md.first['media_url_https'] ?? '').toString();
     return VideoInfo(
       url: url,
-      title: text.isEmpty ? 'X video $id' : text,
+      title: text.isEmpty ? 'X post $id' : text,
       thumbnail: thumb,
       uploader: user,
       duration: '',

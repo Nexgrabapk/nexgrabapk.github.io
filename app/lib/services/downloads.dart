@@ -190,7 +190,15 @@ class Downloads extends ChangeNotifier {
       'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
       'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'audio/mpeg': '.mp3',
       'audio/mp4': '.m4a', 'application/pdf': '.pdf', 'application/zip': '.zip',
-      'application/vnd.android.package-archive': '.apk',
+      'application/vnd.android.package-archive': '.apk', 'image/svg+xml': '.svg', 'image/avif': '.avif',
+      'video/x-matroska': '.mkv', 'video/3gpp': '.3gp', 'video/x-msvideo': '.avi', 'audio/ogg': '.ogg',
+      'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/aac': '.aac', 'audio/flac': '.flac',
+      'application/x-rar-compressed': '.rar', 'application/vnd.rar': '.rar', 'application/x-7z-compressed': '.7z',
+      'application/msword': '.doc', 'application/vnd.ms-excel': '.xls', 'text/plain': '.txt', 'text/csv': '.csv',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+      'application/x-msdownload': '.exe', 'application/epub+zip': '.epub', 'application/x-iso9660-image': '.iso',
     };
     return map[t];
   }

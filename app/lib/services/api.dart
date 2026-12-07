@@ -132,6 +132,9 @@ class Api {
     // Pehle phone par khud (server ki zaroorat nahi)
     final local = await LocalExtract.tryInfo(url);
     if (local != null) return local;
+    // Universal: link kisi bhi file ka ho (zip, apk, pdf, video...) to asli naam/type ke saath seedha
+    final file = await _probeFile(url);
+    if (file != null) return file;
     try {
       final r = await dio.get('${Settings.server}/api/info', queryParameters: {'url': url});
       final d = r.data is Map ? r.data as Map : <String, dynamic>{};
@@ -162,6 +165,38 @@ class Api {
       );
     } catch (e) {
       throw ApiException(_err(e));
+    }
+  }
+
+  static Future<VideoInfo?> _probeFile(String url) async {
+    try {
+      final r = await dio.get<ResponseBody>(
+        url,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {'Range': 'bytes=0-0'},
+          receiveTimeout: const Duration(seconds: 12),
+          validateStatus: (s) => s != null && s < 400,
+        ),
+      );
+      try {
+        await r.data?.stream.drain<void>();
+      } catch (_) {}
+      final ct = (r.headers.value('content-type') ?? '').toLowerCase();
+      if (ct.isEmpty || ct.contains('text/html') || ct.contains('json') || ct.contains('xml')) return null;
+      String? name;
+      final cd = r.headers.value('content-disposition');
+      if (cd != null) {
+        final star = RegExp(r"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)").firstMatch(cd);
+        final plain = RegExp(r'filename\s*=\s*"?([^";]+)"?').firstMatch(cd);
+        try {
+          name = star != null ? Uri.decodeComponent(star.group(1)!.trim()) : plain?.group(1)?.trim();
+        } catch (_) {}
+      }
+      final type = ct.startsWith('image/') ? 'Image' : (ct.startsWith('video/') ? 'Video' : (ct.startsWith('audio/') ? 'Audio' : 'File'));
+      return directInfo(url, name: name, platform: type);
+    } catch (_) {
+      return null;
     }
   }
 
