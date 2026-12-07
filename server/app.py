@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 from urllib.parse import quote
@@ -30,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = FastAPI(title="NexGrab API", version=APP_VERSION)
@@ -200,6 +201,46 @@ def info(url: str = Query(..., min_length=8)):
     }
 
 
+def _codecs(path: str):
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name", "-of", "json", path],
+            capture_output=True, text=True, timeout=60,
+        ).stdout
+        streams = json.loads(out).get("streams", [])
+        v = next((x["codec_name"] for x in streams if x.get("codec_type") == "video"), None)
+        a = next((x["codec_name"] for x in streams if x.get("codec_type") == "audio"), None)
+        return v, a
+    except Exception:  # noqa
+        return None, None
+
+
+def ensure_compatible(path: str) -> str:
+    """VP9/AV1/Opus wali file ko H.264 + AAC MP4 mein badalta hai, taake har jagah chale."""
+    if os.environ.get("COMPAT", "1") == "0":
+        return path
+    v, a = _codecs(path)
+    if v is None and a is None:
+        return path
+    v_ok = v in (None, "h264")
+    a_ok = a in (None, "aac", "mp3")
+    if v_ok and a_ok and path.lower().endswith(".mp4"):
+        return path
+    out = os.path.splitext(path)[0] + ".nx.mp4"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", path]
+    cmd += ["-c:v", "copy"] if v_ok else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
+    cmd += ["-c:a", "copy"] if a_ok else ["-c:a", "aac", "-b:a", "160k"]
+    cmd += ["-movflags", "+faststart", out]
+    try:
+        subprocess.run(cmd, check=True, timeout=1800)
+        os.remove(path)
+        final = os.path.splitext(path)[0] + ".mp4"
+        os.replace(out, final)
+        return final
+    except Exception:  # noqa
+        return path
+
+
 def safe_name(s: str) -> str:
     s = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", s or "").strip()
     s = re.sub(r"\s+", " ", s)
@@ -216,9 +257,12 @@ def download(url: str = Query(..., min_length=8), q: str = "best"):
         opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
     else:
         cap = "" if q in ("best", "") else f"[height<={int(q)}]" if q.isdigit() else ""
+        # Codec: H.264 video + AAC audio (har phone, WhatsApp, TV par chalta hai)
         opts["format"] = (
+            f"bestvideo{cap}[vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
             f"bestvideo{cap}[ext=mp4]+bestaudio[ext=m4a]/bestvideo{cap}+bestaudio/best{cap}/best"
         )
+        opts["format_sort"] = ["vcodec:h264", "res", "acodec:aac"]
         opts["merge_output_format"] = "mp4"
     try:
         d = run_ydl(url, opts, download=True)
@@ -233,6 +277,8 @@ def download(url: str = Query(..., min_length=8), q: str = "best"):
         shutil.rmtree(tmp, ignore_errors=True)
         raise HTTPException(500, "File tayyar nahi ho saki.")
     path = max(files, key=os.path.getsize)
+    if q != "audio":
+        path = ensure_compatible(path)
     ext = os.path.splitext(path)[1] or (".mp3" if q == "audio" else ".mp4")
     name = safe_name(title) + ext
     ascii_name = name.encode("ascii", "ignore").decode() or f"NexGrab{ext}"

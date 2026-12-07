@@ -106,19 +106,21 @@ class Api {
   }
 
   /// Koi bhi file seedha (server ke baghair) download karne ke liye.
-  static VideoInfo directInfo(String url) {
+  static VideoInfo directInfo(String url, {String? name, String thumbnail = '', String platform = 'Direct file'}) {
     final segs = Uri.tryParse(url)?.pathSegments ?? const <String>[];
-    var name = segs.isNotEmpty && segs.last.isNotEmpty ? segs.last : 'file';
+    var fromUrl = segs.isNotEmpty && segs.last.isNotEmpty ? segs.last : 'file';
     try {
-      name = Uri.decodeComponent(name);
+      fromUrl = Uri.decodeComponent(fromUrl);
     } catch (_) {}
+    var title = (name ?? '').trim();
+    if (title.isEmpty) title = fromUrl;
     return VideoInfo(
       url: url,
-      title: name,
-      thumbnail: '',
+      title: title,
+      thumbnail: thumbnail,
       uploader: '',
       duration: '',
-      platform: 'Direct file',
+      platform: platform,
       qualities: const [Quality('original', 'Original file')],
       direct: true,
     );

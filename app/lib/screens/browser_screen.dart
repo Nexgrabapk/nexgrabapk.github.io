@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,7 +9,76 @@ import '../services/downloads.dart';
 import '../services/tor.dart';
 import '../theme.dart';
 
-/// NexGrab Browser: koi bhi site kholo, ⬇ se video download. Tor button se .onion bhi.
+/// Page par mili hui ek video / image.
+class PageMedia {
+  final String type; // video, image, page
+  final String url;
+  final String name;
+  final String thumb;
+  PageMedia(this.type, this.url, this.name, [this.thumb = '']);
+}
+
+class _Tab {
+  final int id;
+  final WebViewController c;
+  String url = '';
+  String title = 'Naya tab';
+  double progress = 0;
+  List<PageMedia> media = [];
+  _Tab(this.id, this.c);
+}
+
+/// Page ki saari videos / images naam ke saath nikaalne wala script.
+const _scanJs = r'''
+(function(){
+  function abs(u){try{return new URL(u, location.href).href}catch(e){return ''}}
+  function txt(s){return (s||'').replace(/\s+/g,' ').trim().slice(0,120)}
+  function near(el){
+    var n=el, k=0;
+    while(n && k<6){
+      var a=n.getAttribute && (n.getAttribute('aria-label')||n.getAttribute('title')||n.getAttribute('data-title'));
+      if(a && txt(a).length>2) return txt(a);
+      var h=n.querySelector && n.querySelector('h1,h2,h3,figcaption,.title,[class*="title"]');
+      if(h && txt(h.textContent).length>2) return txt(h.textContent);
+      n=n.parentElement; k++;
+    }
+    return '';
+  }
+  var out=[], seen={};
+  function add(type,u,name,thumb){u=abs(u); if(!/^https?:/.test(u)||seen[u]) return; seen[u]=1; out.push({type:type,url:u,name:txt(name),thumb:thumb?abs(thumb):''});}
+  var vext=/\.(mp4|m4v|webm|mkv|mov|3gp|m3u8|mp3|m4a)(\?|#|$)/i;
+  document.querySelectorAll('video').forEach(function(v,i){
+    var s=v.currentSrc||v.src; if(!s){var so=v.querySelector('source'); if(so) s=so.src;}
+    if(s && !/^blob:/.test(s)) add('video', s, near(v)||document.title+' '+(i+1), v.poster);
+    v.querySelectorAll('source').forEach(function(so){ if(so.src && !/^blob:/.test(so.src)) add('video', so.src, near(v)||document.title, v.poster); });
+  });
+  document.querySelectorAll('a[href]').forEach(function(a){ if(vext.test(a.href)) add('video', a.href, txt(a.textContent)||a.getAttribute('download')||'', ''); });
+  ['og:video','og:video:url','og:video:secure_url','twitter:player:stream'].forEach(function(p){
+    var m=document.querySelector('meta[property="'+p+'"],meta[name="'+p+'"]'); if(m && m.content && vext.test(m.content)) add('video', m.content, document.title, '');
+  });
+  document.querySelectorAll('img').forEach(function(im){
+    var s=im.currentSrc||im.src; if(!s || /^data:/.test(s)) return;
+    if((im.naturalWidth||0)<200 || (im.naturalHeight||0)<150) return;
+    add('image', s, im.alt||im.title||near(im), s);
+  });
+  return JSON.stringify(out.slice(0,200));
+})();
+''';
+
+/// Lamba dabane par image / video download.
+const _holdJs = r'''
+(function(){ if(window.__nxh) return; window.__nxh=1; var t=null;
+function media(el){ for(var k=0; el && k<5; k++, el=el.parentElement){
+  if(el.tagName==='IMG') return {type:'image',url:el.currentSrc||el.src,name:el.alt||el.title||''};
+  if(el.tagName==='VIDEO'){var s=el.currentSrc||el.src||((el.querySelector('source')||{}).src); return {type:'video',url:s,name:el.title||document.title};}
+} return null; }
+document.addEventListener('touchstart',function(e){var m=media(e.target); if(!m||!m.url||/^(blob|data):/.test(m.url)) return;
+  t=setTimeout(function(){ try{NexGrab.postMessage(JSON.stringify(m));}catch(x){} },650);},{passive:true});
+['touchend','touchmove','touchcancel'].forEach(function(n){document.addEventListener(n,function(){clearTimeout(t)},{passive:true});});
+})();
+''';
+
+/// NexGrab Browser: tabs, Tor, aur page ki har video naam ke saath download list.
 class BrowserScreen extends StatefulWidget {
   final void Function(String url) onGrab;
   const BrowserScreen({super.key, required this.onGrab});
@@ -19,72 +89,129 @@ class BrowserScreen extends StatefulWidget {
 
 class BrowserScreenState extends State<BrowserScreen> {
   static const home = 'https://www.google.com';
-  WebViewController? _c;
+  final List<_Tab> _tabs = [];
+  int _cur = 0;
+  int _nextId = 1;
   final _addr = TextEditingController();
   final _focus = FocusNode();
-  double _progress = 0;
-  String _url = '';
-  bool _canBack = false, _canFwd = false;
   bool _torBusy = false;
+  bool _canBack = false, _canFwd = false;
+
+  bool get _ok => Platform.isAndroid;
+  _Tab? get _tab => _tabs.isEmpty ? null : _tabs[_cur];
 
   @override
   void initState() {
     super.initState();
-    if (!Platform.isAndroid) return;
-    _c = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(NX.bg)
-      ..setNavigationDelegate(NavigationDelegate(
-        onProgress: (p) => setState(() => _progress = p / 100),
-        onPageStarted: (u) => _setUrl(u),
-        onPageFinished: (u) async {
-          _setUrl(u);
-          _canBack = await _c!.canGoBack();
-          _canFwd = await _c!.canGoForward();
-          if (mounted) setState(() => _progress = 1);
-        },
-        onUrlChange: (ch) {
-          if (ch.url != null) _setUrl(ch.url!);
-        },
-        onNavigationRequest: (r) {
-          // Seedhi video / file link par click = download
-          if (Api.isDirect(r.url)) {
-            _offerDirect(r.url);
-            return NavigationDecision.prevent;
-          }
-          return NavigationDecision.navigate;
-        },
-      ))
-      ..loadRequest(Uri.parse(home));
+    if (_ok) _newTab(home);
   }
 
-  void _setUrl(String u) {
-    _url = u;
-    if (!_focus.hasFocus) _addr.text = u;
+  _Tab _newTab(String url) {
+    late _Tab tab;
+    final c = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(NX.bg)
+      ..addJavaScriptChannel('NexGrab', onMessageReceived: (m) {
+        try {
+          final j = jsonDecode(m.message) as Map;
+          _confirm(PageMedia(j['type'].toString(), j['url'].toString(), (j['name'] ?? '').toString(),
+              j['type'] == 'image' ? j['url'].toString() : ''));
+        } catch (_) {}
+      });
+    tab = _Tab(_nextId++, c);
+    c.setNavigationDelegate(NavigationDelegate(
+      onProgress: (p) {
+        tab.progress = p / 100;
+        if (tab == _tab && mounted) setState(() {});
+      },
+      onPageStarted: (u) {
+        tab.url = u;
+        tab.media = [];
+        _sync(tab);
+      },
+      onPageFinished: (u) async {
+        tab.url = u;
+        tab.progress = 1;
+        try {
+          tab.title = (await c.getTitle()) ?? u;
+          await c.runJavaScript(_holdJs);
+        } catch (_) {}
+        await _scan(tab);
+        _sync(tab);
+      },
+      onUrlChange: (ch) {
+        if (ch.url != null) {
+          tab.url = ch.url!;
+          // Single-page sites (YouTube, Instagram): naye video par dobara scan
+          Future.delayed(const Duration(milliseconds: 1500), () => _scan(tab).then((_) => _sync(tab)));
+          _sync(tab);
+        }
+      },
+      onNavigationRequest: (r) {
+        if (Api.isDirect(r.url)) {
+          _confirm(PageMedia('video', r.url, ''));
+          return NavigationDecision.prevent;
+        }
+        return NavigationDecision.navigate;
+      },
+    ));
+    c.loadRequest(Uri.parse(url));
+    _tabs.add(tab);
+    _cur = _tabs.length - 1;
+    _sync(tab);
+    return tab;
+  }
+
+  Future<void> _scan(_Tab tab) async {
+    try {
+      var r = await tab.c.runJavaScriptReturningResult(_scanJs);
+      dynamic v = r;
+      if (v is String) {
+        v = jsonDecode(v);
+        if (v is String) v = jsonDecode(v);
+      }
+      if (v is List) {
+        tab.media = v
+            .whereType<Map>()
+            .map((m) => PageMedia(m['type'].toString(), m['url'].toString(), (m['name'] ?? '').toString(),
+                (m['thumb'] ?? '').toString()))
+            .toList();
+      }
+    } catch (_) {}
+  }
+
+  void _sync(_Tab tab) async {
+    if (tab != _tab || !mounted) return;
+    if (!_focus.hasFocus) _addr.text = tab.url;
+    try {
+      _canBack = await tab.c.canGoBack();
+      _canFwd = await tab.c.canGoForward();
+    } catch (_) {}
     if (mounted) setState(() {});
   }
 
-  /// Bahar se (Home ya share se) URL kholna.
+  /// Bahar se URL kholna.
   void open(String text) => _go(text);
 
   void _go(String text) {
     var t = text.trim();
-    if (t.isEmpty || _c == null) return;
+    final tab = _tab;
+    if (t.isEmpty || tab == null) return;
     final looksUrl = !t.contains(' ') && (t.contains('.') || t.startsWith('http'));
     if (!looksUrl) {
       t = 'https://duckduckgo.com/?q=${Uri.encodeQueryComponent(t)}';
     } else if (!t.startsWith('http://') && !t.startsWith('https://')) {
       t = (t.contains('.onion') ? 'http://' : 'https://') + t;
     }
-    if (Api.isOnion(t) && !Tor.I.isOn) {
-      _toast('.onion site ke liye pehle Tor 🧅 on karein');
+    _focus.unfocus();
+    if (Api.isOnion(t) && !Tor.I.webProxy) {
+      _toast('.onion site ke liye Tor on ho raha hai...');
       _toggleTor().then((_) {
-        if (Tor.I.isOn) _c!.loadRequest(Uri.parse(t));
+        if (Tor.I.webProxy) tab.c.loadRequest(Uri.parse(t));
       });
       return;
     }
-    _focus.unfocus();
-    _c!.loadRequest(Uri.parse(t));
+    tab.c.loadRequest(Uri.parse(t));
   }
 
   Future<void> _toggleTor() async {
@@ -102,35 +229,252 @@ class BrowserScreenState extends State<BrowserScreen> {
         } else if (await Tor.I.setWebProxy(true)) {
           _toast('🧅 Tor on - browser ab Tor se chal raha hai');
         } else {
-          _toast('Is phone ka WebView Tor proxy support nahi karta. Chrome/WebView update karein.');
+          _toast('Is phone ka WebView Tor support nahi karta. Play Store se "Android System WebView" update karein.');
         }
       }
-      await _c?.reload();
+      await _tab?.c.reload();
     } finally {
       if (mounted) setState(() => _torBusy = false);
     }
   }
 
-  void _offerDirect(String url) {
+  void _download(PageMedia m) {
+    if (m.type == 'page') {
+      widget.onGrab(m.url);
+      return;
+    }
+    final info = Api.directInfo(m.url,
+        name: m.name.isEmpty ? null : m.name,
+        thumbnail: m.thumb,
+        platform: m.type == 'image' ? 'Image' : 'Video');
+    Downloads.I.start(info, info.qualities.first);
+  }
+
+  void _confirm(PageMedia m) {
+    final name = _displayName(m);
     showDialog(
       context: context,
       builder: (c) => AlertDialog(
         backgroundColor: NX.card,
-        title: const Text('Yeh file download karein?'),
-        content: Text(Uri.parse(url).pathSegments.isEmpty ? url : Uri.decodeComponent(Uri.parse(url).pathSegments.last),
-            maxLines: 3, overflow: TextOverflow.ellipsis),
+        title: Text(m.type == 'image' ? 'Image download karein?' : 'Download karein?'),
+        content: Text(name, maxLines: 3, overflow: TextOverflow.ellipsis),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Nahi')),
           FilledButton(
             onPressed: () {
               Navigator.pop(c);
-              final info = Api.directInfo(url);
-              Downloads.I.start(info, info.qualities.first);
-              _toast('Download shuru - Downloads tab dekhein');
+              _download(m);
+              _toast('Download shuru: $name');
             },
             child: const Text('Download'),
           ),
         ],
+      ),
+    );
+  }
+
+  String _displayName(PageMedia m) {
+    if (m.name.isNotEmpty) return m.name;
+    final segs = Uri.tryParse(m.url)?.pathSegments ?? const [];
+    try {
+      return segs.isNotEmpty && segs.last.isNotEmpty ? Uri.decodeComponent(segs.last) : m.url;
+    } catch (_) {
+      return m.url;
+    }
+  }
+
+  /// Page ki saari videos / images ki list - naam ke saath, chun kar download.
+  Future<void> _showMedia() async {
+    final tab = _tab;
+    if (tab == null) return;
+    await _scan(tab);
+    if (!mounted) return;
+    final page = PageMedia('page', tab.url, tab.title.isEmpty ? tab.url : tab.title);
+    final videos = tab.media.where((m) => m.type == 'video').toList();
+    final images = tab.media.where((m) => m.type == 'image').toList();
+    final sel = <PageMedia>{};
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: NX.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) {
+          Widget row(PageMedia m, {bool pick = true}) {
+            final name = _displayName(m);
+            final isSel = sel.contains(m);
+            return ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: 54,
+                  height: 36,
+                  child: m.thumb.isNotEmpty
+                      ? Image.network(m.thumb, fit: BoxFit.cover, errorBuilder: (a, b, d) => _ph(m))
+                      : _ph(m),
+                ),
+              ),
+              title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+              subtitle: Text(
+                m.type == 'page' ? 'NexGrab server se (quality chun sakte hain)' : Uri.tryParse(m.url)?.host ?? '',
+                maxLines: 1,
+                style: const TextStyle(fontSize: 11, color: NX.muted),
+              ),
+              trailing: pick
+                  ? Checkbox(value: isSel, onChanged: (_) => set(() => isSel ? sel.remove(m) : sel.add(m)))
+                  : IconButton(
+                      icon: const Icon(Icons.download_rounded, color: NX.cyan),
+                      onPressed: () {
+                        Navigator.pop(c);
+                        _download(m);
+                      },
+                    ),
+              onTap: pick ? () => set(() => isSel ? sel.remove(m) : sel.add(m)) : null,
+            );
+          }
+
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+                    child: Text('Is page par: ${videos.length} video, ${images.length} image',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        row(page, pick: false),
+                        if (videos.isNotEmpty) _head('🎬 Videos'),
+                        ...videos.map(row),
+                        if (images.isNotEmpty) _head('🖼 Images'),
+                        ...images.map(row),
+                        if (videos.isEmpty && images.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(14),
+                            child: Text(
+                                'Is page par seedhi video file nahi mili. Upar wala "NexGrab server se" button YouTube, Instagram, TikTok waghera ke liye kaam karta hai.',
+                                style: TextStyle(color: NX.muted, fontSize: 12.5)),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (videos.isNotEmpty || images.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                      child: Row(
+                        children: [
+                          TextButton(
+                            onPressed: () => set(() {
+                              if (sel.length == videos.length + images.length) {
+                                sel.clear();
+                              } else {
+                                sel
+                                  ..addAll(videos)
+                                  ..addAll(images);
+                              }
+                            }),
+                            child: const Text('Sab chuno'),
+                          ),
+                          const Spacer(),
+                          FilledButton.icon(
+                            onPressed: sel.isEmpty
+                                ? null
+                                : () {
+                                    Navigator.pop(c);
+                                    for (final m in sel) {
+                                      _download(m);
+                                    }
+                                    _toast('${sel.length} download shuru - Downloads tab dekhein');
+                                  },
+                            icon: const Icon(Icons.download_rounded),
+                            label: Text('Download (${sel.length})'),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _head(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
+        child: Text(t, style: const TextStyle(color: NX.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+      );
+
+  Widget _ph(PageMedia m) => Container(
+        color: NX.card2,
+        child: Icon(m.type == 'image' ? Icons.image_rounded : Icons.movie_rounded, size: 18, color: NX.muted),
+      );
+
+  void _showTabs() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: NX.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.add_rounded, color: NX.cyan),
+                title: const Text('Naya tab'),
+                onTap: () {
+                  Navigator.pop(c);
+                  setState(() => _newTab(home));
+                },
+              ),
+              const Divider(height: 1, color: Colors.white10),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (var i = 0; i < _tabs.length; i++)
+                      ListTile(
+                        dense: true,
+                        selected: i == _cur,
+                        selectedTileColor: NX.cyan.withValues(alpha: 0.08),
+                        leading: Text('${i + 1}', style: const TextStyle(color: NX.muted)),
+                        title: Text(_tabs[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(_tabs[i].url, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, color: NX.muted)),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            setState(() {
+                              _tabs.removeAt(i);
+                              if (_tabs.isEmpty) _newTab(home);
+                              if (_cur >= _tabs.length) _cur = _tabs.length - 1;
+                            });
+                            set(() {});
+                            _sync(_tabs[_cur]);
+                          },
+                        ),
+                        onTap: () {
+                          Navigator.pop(c);
+                          setState(() => _cur = i);
+                          _sync(_tabs[i]);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -144,8 +488,9 @@ class BrowserScreenState extends State<BrowserScreen> {
 
   /// Back button: pehle browser mein peeche.
   Future<bool> goBack() async {
-    if (_c != null && await _c!.canGoBack()) {
-      await _c!.goBack();
+    final tab = _tab;
+    if (tab != null && await tab.c.canGoBack()) {
+      await tab.c.goBack();
       return true;
     }
     return false;
@@ -160,7 +505,8 @@ class BrowserScreenState extends State<BrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_c == null) {
+    final tab = _tab;
+    if (!_ok || tab == null) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
@@ -169,14 +515,14 @@ class BrowserScreenState extends State<BrowserScreen> {
         ),
       );
     }
+    final n = tab.media.length;
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
           child: Row(
             children: [
-              _icon(Icons.arrow_back_rounded, _canBack ? () => _c!.goBack() : null),
-              _icon(Icons.arrow_forward_rounded, _canFwd ? () => _c!.goForward() : null),
+              _icon(Icons.arrow_back_rounded, _canBack ? () => tab.c.goBack() : null),
               Expanded(
                 child: SizedBox(
                   height: 40,
@@ -203,8 +549,9 @@ class BrowserScreenState extends State<BrowserScreen> {
               ),
               AnimatedBuilder(
                 animation: Tor.I,
-                builder: (_, _) => IconButton(
+                builder: (context, child) => IconButton(
                   tooltip: 'Tor',
+                  visualDensity: VisualDensity.compact,
                   onPressed: _torBusy ? null : _toggleTor,
                   icon: _torBusy || Tor.I.isStarting
                       ? SizedBox(
@@ -212,19 +559,48 @@ class BrowserScreenState extends State<BrowserScreen> {
                           height: 20,
                           child: CircularProgressIndicator(
                               strokeWidth: 2, value: Tor.I.progress > 0 ? Tor.I.progress / 100 : null))
-                      : Text('🧅',
-                          style: TextStyle(fontSize: 20, color: Tor.I.webProxy ? null : Colors.white.withValues(alpha: 0.35))),
+                      : Opacity(opacity: Tor.I.webProxy ? 1 : 0.4, child: const Text('🧅', style: TextStyle(fontSize: 20))),
                 ),
               ),
-              _icon(Icons.refresh_rounded, () => _c!.reload()),
+              InkWell(
+                onTap: _showTabs,
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: 26,
+                  height: 26,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: NX.text, width: 1.6),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text('${_tabs.length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert_rounded, size: 22),
+                color: NX.card2,
+                onSelected: (v) {
+                  if (v == 'fwd') tab.c.goForward();
+                  if (v == 'reload') tab.c.reload();
+                  if (v == 'new') setState(() => _newTab(home));
+                  if (v == 'home') tab.c.loadRequest(Uri.parse(home));
+                },
+                itemBuilder: (_) => [
+                  if (_canFwd) const PopupMenuItem(value: 'fwd', child: Text('Aage ➜')),
+                  const PopupMenuItem(value: 'reload', child: Text('Reload')),
+                  const PopupMenuItem(value: 'new', child: Text('Naya tab')),
+                  const PopupMenuItem(value: 'home', child: Text('Home')),
+                ],
+              ),
             ],
           ),
         ),
-        if (_progress < 1) LinearProgressIndicator(value: _progress, minHeight: 2),
+        if (tab.progress < 1) LinearProgressIndicator(value: tab.progress, minHeight: 2),
         Expanded(
           child: Stack(
             children: [
-              WebViewWidget(controller: _c!),
+              KeyedSubtree(key: ValueKey(tab.id), child: WebViewWidget(controller: tab.c)),
               Positioned(
                 right: 12,
                 bottom: 12,
@@ -232,9 +608,10 @@ class BrowserScreenState extends State<BrowserScreen> {
                   heroTag: 'grab',
                   backgroundColor: NX.cyan,
                   foregroundColor: Colors.black,
-                  onPressed: _url.isEmpty ? null : () => widget.onGrab(_url),
+                  onPressed: _showMedia,
                   icon: const Icon(Icons.download_rounded),
-                  label: const Text('Download', style: TextStyle(fontWeight: FontWeight.w800)),
+                  label: Text(n > 0 ? 'Download ($n)' : 'Download',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ),
             ],

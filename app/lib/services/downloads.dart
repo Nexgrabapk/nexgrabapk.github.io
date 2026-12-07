@@ -181,6 +181,18 @@ class Downloads extends ChangeNotifier {
     return plain?.group(1)?.trim();
   }
 
+  static String? _extFromType(String? ct) {
+    if (ct == null) return null;
+    final t = ct.split(';').first.trim().toLowerCase();
+    const map = {
+      'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+      'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'audio/mpeg': '.mp3',
+      'audio/mp4': '.m4a', 'application/pdf': '.pdf', 'application/zip': '.zip',
+      'application/vnd.android.package-archive': '.apk',
+    };
+    return map[t];
+  }
+
   static String _uniquePath(String dir, String name) {
     final dot = name.lastIndexOf('.');
     final base = dot > 0 ? name.substring(0, dot) : name;
@@ -274,9 +286,10 @@ class Downloads extends ChangeNotifier {
         if (dot > 0 && p.length - dot <= 6) fallbackExt = p.substring(dot);
       }
       String nameFor(Headers? h) {
-        final t = item.title.toLowerCase().endsWith(fallbackExt.toLowerCase())
-            ? item.title
-            : '${item.title}$fallbackExt';
+        // Asli naam: server/website ka diya hua (Content-Disposition), warna page/URL wala.
+        final typed = h == null ? null : _extFromType(h.value('content-type'));
+        final hasExt = RegExp(r'\.[A-Za-z0-9]{2,5}$').hasMatch(item.title);
+        final t = hasExt ? item.title : '${item.title}${typed ?? fallbackExt}';
         var name = (h == null ? null : _nameFromHeaders(h)) ?? t;
         final dot = name.lastIndexOf('.');
         final base = dot > 0 ? name.substring(0, dot) : name;
@@ -288,7 +301,7 @@ class Downloads extends ChangeNotifier {
       var done = false;
       // IDM jaisa: direct file ko kai hisson mein ek saath.
       if (direct && Settings.connections > 1) {
-        done = await _segmented(item, dio, url, nameFor(null));
+        done = await _segmented(item, dio, url, nameFor);
       }
       if (!done) {
         await dio.download(
@@ -328,8 +341,9 @@ class Downloads extends ChangeNotifier {
   }
 
   /// Range support ho to file ko N hisson mein parallel download karta hai.
-  Future<bool> _segmented(DownloadItem item, Dio dio, String url, String path) async {
+  Future<bool> _segmented(DownloadItem item, Dio dio, String url, String Function(Headers?) nameFor) async {
     int total = 0;
+    String path = '';
     try {
       final r = await dio.get<ResponseBody>(
         url,
@@ -346,6 +360,7 @@ class Downloads extends ChangeNotifier {
       } catch (_) {}
       if (r.statusCode != 206) return false;
       total = int.tryParse(cr.split('/').last.trim()) ?? 0;
+      if (total >= 2 * 1024 * 1024) path = nameFor(r.headers);
     } catch (e) {
       if (e is DioException && CancelToken.isCancel(e)) rethrow;
       return false;
