@@ -71,7 +71,12 @@ class LocalExtract {
         'https://www.instagram.com/graphql/query/?doc_id=8845758582119845&variables=$vars',
         options: Options(headers: {'User-Agent': ua, 'X-IG-App-ID': '936619743392459', 'Referer': 'https://www.instagram.com/'}),
       );
-      final m = (r.data is Map) ? ((r.data as Map)['data'] as Map?)?['xdt_shortcode_media'] : null;
+      dynamic m;
+      final body = r.data;
+      if (body is Map) {
+        final data = body['data'];
+        if (data is Map) m = data['xdt_shortcode_media'];
+      }
       if (m is Map) {
         user = ((m['owner'] as Map?)?['username'] ?? '').toString();
         final edges = (((m['edge_media_to_caption'] as Map?)?['edges']) as List?) ?? const [];
