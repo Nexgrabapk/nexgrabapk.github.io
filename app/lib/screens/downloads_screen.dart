@@ -66,7 +66,9 @@ class _Tile extends StatelessWidget {
       DlStatus.preparing => ('Tayyar ho raha hai...', NX.violet),
       DlStatus.downloading => (
           item.pct != null
-              ? '${(item.pct! * 100).toStringAsFixed(0)}%'
+              ? (item.stage == 'convert'
+                  ? 'H.264 mein convert: ${(item.pct! * 100).toStringAsFixed(0)}%'
+                  : '${(item.pct! * 100).toStringAsFixed(0)}%')
               : item.total > 0
               ? '${fmtBytes(item.received)} / ${fmtBytes(item.total)}'
               : fmtBytes(item.received),

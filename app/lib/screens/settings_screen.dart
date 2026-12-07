@@ -159,6 +159,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() {});
                 },
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Video hamesha H.264 MP4 (har jagah chale)'),
+                subtitle: const Text('VP9 / AV1 / WebM ho to phone par khud convert'),
+                value: Settings.h264,
+                onChanged: (v) {
+                  Settings.setH264(v);
+                  setState(() {});
+                },
+              ),
               const Text('Download chalte waqt app background mein bhi chalti rehti hai (notification).',
                   style: TextStyle(color: NX.muted, fontSize: 12)),
             ],

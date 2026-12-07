@@ -1,14 +1,25 @@
 package com.wsnex.nexgrab
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
 /** Phone ke andar yt-dlp + ffmpeg. Server ke baghair 1000+ sites. */
@@ -42,6 +53,77 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         r.addOption("--socket-timeout", "40")
         r.addOption("--retries", "3")
         if (!proxy.isNullOrBlank()) r.addOption("--proxy", proxy)
+    }
+
+    /** Video H.264 + AAC (MP4) nahi hai to true. */
+    private fun needsConvert(f: File): Boolean {
+        val ex = MediaExtractor()
+        return try {
+            ex.setDataSource(f.absolutePath)
+            var v: String? = null
+            var a: String? = null
+            for (i in 0 until ex.trackCount) {
+                val m = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+                if (m.startsWith("video/") && v == null) v = m
+                if (m.startsWith("audio/") && a == null) a = m
+            }
+            if (v == null) return false
+            v != MimeTypes.VIDEO_H264 ||
+                (a != null && a != MimeTypes.AUDIO_AAC && a != MimeTypes.AUDIO_MPEG) ||
+                !f.name.endsWith(".mp4", ignoreCase = true)
+        } catch (e: Throwable) {
+            false
+        } finally {
+            try { ex.release() } catch (_: Throwable) {}
+        }
+    }
+
+    /** Phone ke hardware encoder se H.264 + AAC MP4. */
+    private fun convert(id: String, input: File): File {
+        val tmp = File(input.parentFile, input.nameWithoutExtension + ".nxh264.mp4")
+        val latch = CountDownLatch(1)
+        var err: Throwable? = null
+        main.post {
+            try {
+                val t = Transformer.Builder(ctx)
+                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            latch.countDown()
+                        }
+
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            err = exportException
+                            latch.countDown()
+                        }
+                    })
+                    .build()
+                t.start(MediaItem.fromUri(Uri.fromFile(input)), tmp.absolutePath)
+                val holder = ProgressHolder()
+                val poll = object : Runnable {
+                    override fun run() {
+                        if (latch.count == 0L) return
+                        try {
+                            if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                                channel.invokeMethod("progress", mapOf("id" to id, "p" to holder.progress.toDouble(), "eta" to -1L, "stage" to "convert"))
+                            }
+                        } catch (_: Throwable) {}
+                        main.postDelayed(this, 500)
+                    }
+                }
+                main.postDelayed(poll, 500)
+            } catch (e: Throwable) {
+                err = e
+                latch.countDown()
+            }
+        }
+        latch.await()
+        err?.let { tmp.delete(); throw it }
+        input.delete()
+        val fin = File(input.parentFile, input.nameWithoutExtension + ".mp4")
+        if (!tmp.renameTo(fin)) return tmp
+        return fin
     }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -93,11 +175,35 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     if (file == null) {
                         main.post { result.error("ytdlp", "File nahi bani", null) }
                     } else {
-                        main.post { result.success(file.absolutePath) }
+                        var out = file
+                        if (q != "audio" && call.argument<Boolean>("h264") != false && needsConvert(file)) {
+                            out = try {
+                                convert(id, file)
+                            } catch (e: Throwable) {
+                                CrashLog.write(ctx, "H.264 convert", e)
+                                file // convert na ho sake to asli file hi
+                            }
+                        }
+                        val path = out.absolutePath
+                        main.post { result.success(path) }
                     }
                 } catch (e: Throwable) {
                     val msg = clean(e)
                     main.post { result.error("ytdlp", msg, null) }
+                }
+            }
+            "h264" -> pool.execute {
+                // Kisi bhi downloaded video ko H.264 MP4 banana (browser / direct downloads)
+                val f = File(call.argument<String>("path")!!)
+                val id = call.argument<String>("id") ?: "h264"
+                try {
+                    val out = if (f.exists() && needsConvert(f)) convert(id, f) else f
+                    val p = out.absolutePath
+                    main.post { result.success(p) }
+                } catch (e: Throwable) {
+                    CrashLog.write(ctx, "H.264 convert", e)
+                    val p = f.absolutePath
+                    main.post { result.success(p) }
                 }
             }
             "cancel" -> {

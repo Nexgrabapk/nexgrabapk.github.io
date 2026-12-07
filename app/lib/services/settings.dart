@@ -37,6 +37,10 @@ class Settings {
   static bool get torDownloads => _p.getBool('torDownloads') ?? false;
   static Future<void> setTorDownloads(bool v) => _p.setBool('torDownloads', v);
 
+  /// Video hamesha H.264 + AAC MP4 (har phone / WhatsApp par chale)
+  static bool get h264 => _p.getBool('h264') ?? true;
+  static Future<void> setH264(bool v) => _p.setBool('h264', v);
+
   static String get defaultQuality => _p.getString('quality') ?? 'best';
   static Future<void> setDefaultQuality(String q) => _p.setString('quality', q);
 }

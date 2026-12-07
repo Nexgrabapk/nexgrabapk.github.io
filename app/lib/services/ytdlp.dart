@@ -9,7 +9,7 @@ import 'api.dart';
 class YtDlp {
   YtDlp._();
   static const _ch = MethodChannel('nexgrab/ytdlp');
-  static final Map<String, void Function(double p)> _progress = {};
+  static final Map<String, void Function(double p, String stage)> _progress = {};
   static bool _wired = false;
 
   static bool get supported => Platform.isAndroid;
@@ -21,7 +21,9 @@ class YtDlp {
       if (call.method == 'progress' && call.arguments is Map) {
         final a = call.arguments as Map;
         final p = (a['p'] as num?)?.toDouble() ?? 0;
-        _progress[a['id']]?.call(p.clamp(0, 100) / 100);
+        final stage = (a['stage'] ?? 'download').toString();
+        // yt-dlp 0-100 deta hai, converter 0-100 bhi
+        _progress[a['id']]?.call(p.clamp(0, 100) / 100, stage);
       }
     });
   }
@@ -113,15 +115,29 @@ class YtDlp {
 
   /// Download: temp file ka path wapas (phir Downloads folder mein move hota hai).
   static Future<String> download(String id, String url, String q,
-      {String? proxy, void Function(double p)? onProgress}) async {
+      {String? proxy, bool h264 = true, void Function(double p, String stage)? onProgress}) async {
     _wire();
     if (onProgress != null) _progress[id] = onProgress;
     try {
-      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy});
+      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264});
       if (p == null) throw Exception('File nahi bani');
       return p;
     } on PlatformException catch (e) {
       throw Exception(_nice(e.message ?? 'Download nahi hua'));
+    } finally {
+      _progress.remove(id);
+    }
+  }
+
+  /// Kisi bhi video file ko H.264 + AAC MP4 (agar pehle se na ho). Naya path wapas.
+  static Future<String> ensureH264(String id, String path, {void Function(double p, String stage)? onProgress}) async {
+    if (!supported) return path;
+    _wire();
+    if (onProgress != null) _progress[id] = onProgress;
+    try {
+      return await _ch.invokeMethod<String>('h264', {'id': id, 'path': path}) ?? path;
+    } catch (_) {
+      return path;
     } finally {
       _progress.remove(id);
     }

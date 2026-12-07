@@ -52,6 +52,8 @@ class DownloadItem {
   String qid = 'best';
   /// yt-dlp downloads ka percent (0-1)
   double? pct;
+  /// 'convert' jab H.264 mein badal rahi ho
+  String stage = '';
   bool get isYtdlp => qid.startsWith('ytdlp');
 
   Map<String, dynamic> toJson() => {
@@ -345,6 +347,23 @@ class Downloads extends ChangeNotifier {
           },
         );
       }
+      // Codec: video H.264 MP4 na ho to phone par badal do
+      if (Settings.h264 && YtDlp.supported && RegExp(r'\.(webm|mkv|mov|avi|flv|3gp|ts|mp4|m4v)$', caseSensitive: false).hasMatch(item.path)) {
+        item.status = DlStatus.downloading;
+        final np = await YtDlp.ensureH264(item.id, item.path, onProgress: (p, stage) {
+          item.pct = p;
+          item.stage = stage;
+          _changed(force: false);
+        });
+        item.pct = null;
+        item.stage = '';
+        if (np != item.path) {
+          item.path = np;
+          try {
+            item.total = item.received = await File(np).length();
+          } catch (_) {}
+        }
+      }
       item.status = DlStatus.done;
       if (item.total == 0) item.total = item.received;
     } on DioException catch (e) {
@@ -377,10 +396,12 @@ class Downloads extends ChangeNotifier {
       item.pct = 0;
       _changed();
       final temp = await YtDlp.download(item.id, item.url, q,
-          proxy: viaTor ? Tor.I.proxyUrl : null, onProgress: (p) {
+          proxy: viaTor ? Tor.I.proxyUrl : null, h264: Settings.h264, onProgress: (p, stage) {
         item.pct = p;
+        item.stage = stage;
         _changed(force: false);
       });
+      item.stage = '';
       if (item.status == DlStatus.cancelled) return;
       final dir = await saveDir();
       final src = File(temp);
