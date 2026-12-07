@@ -38,7 +38,8 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > android/app/nexgrab-release.jks
             printf "storeFile=nexgrab-release.jks\nstorePassword=%s\nkeyAlias=nexgrab\nkeyPassword=%s\n" "$KEY_PASSWORD" "$KEY_PASSWORD" > android/key.properties
           else
-            echo "::warning::KEYSTORE_B64 secret nahi mila - debug key se sign ho raha hai"
+            echo "::error::KEYSTORE_B64 / KEY_PASSWORD secrets nahi mile - pakki key ke baghair APK nahi banegi"
+            exit 1
           fi
       - name: Version
         id: ver
