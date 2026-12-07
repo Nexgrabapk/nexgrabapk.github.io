@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -5,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'api.dart';
+import 'bg.dart';
 import 'ytdlp.dart';
 
 /// Phone par khud video nikaalna (server ke baghair). Na ho sake to null -> server.
@@ -28,12 +30,78 @@ class LocalExtract {
     return h.endsWith('instagram.com') && RegExp(r'/(p|reel|reels|tv)/[^/?#]+').hasMatch(u);
   }
 
+  static bool isTelegram(String u) {
+    final h = (Uri.tryParse(u)?.host ?? '').toLowerCase();
+    return (h == 't.me' || h == 'telegram.me' || h.endsWith('.t.me')) && RegExp(r'/\d+').hasMatch(Uri.parse(u).path);
+  }
+
   static Future<VideoInfo?> tryInfo(String url) async {
     try {
       if (isYouTube(url)) return await _youtube(url);
       if (isX(url)) return await _x(url);
+      // Instagram Tor ko rokta hai - isliye Tor on ho tab bhi pehle seedha
+      if (isInstagram(url)) return await instagram(url);
+      if (isTelegram(url)) return await telegram(url);
+    } on ApiException {
+      rethrow;
     } catch (_) {}
     return null;
+  }
+
+  /// Telegram public channel post (t.me/channel/123): video, photos, GIF
+  static Future<VideoInfo?> telegram(String url, {Dio? via}) async {
+    final u = Uri.parse(url);
+    final seg = u.pathSegments.where((e) => e.isNotEmpty && e != 's').toList();
+    if (seg.length < 2 || seg.first == 'c') {
+      throw ApiException('Ye private Telegram chat/group hai. Sirf public channel ke post download ho sakte hain.');
+    }
+    final ch = seg[0], id = seg[1];
+    final dio = via ??
+        Dio(BaseOptions(connectTimeout: const Duration(seconds: 20), receiveTimeout: const Duration(seconds: 30)));
+    final r = await dio.get<String>('https://t.me/$ch/$id?embed=1&mode=tme',
+        options: Options(responseType: ResponseType.plain, headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+        }));
+    final html = r.data ?? '';
+    String dec(String x) => x.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'");
+    final qs = <Quality>[];
+    final seen = <String>{};
+    var v = 0, p = 0;
+    for (final m in RegExp(r'<video[^>]+src="([^"]+)"').allMatches(html)) {
+      final s = dec(m.group(1)!);
+      if (seen.add(s)) {
+        v++;
+        qs.add(Quality('${directPrefix}mp4|$s', 'Video $v'));
+      }
+    }
+    var thumb = '';
+    for (final m in RegExp(r"tgme_widget_message_(?:photo_wrap|video_thumb)[^>]*background-image:url\('([^']+)'\)").allMatches(html)) {
+      final s = dec(m.group(1)!);
+      if (thumb.isEmpty) thumb = s;
+      if (m.group(0)!.contains('photo_wrap') && seen.add(s)) {
+        p++;
+        qs.add(Quality('${directPrefix}jpg|$s', 'Photo $p'));
+      }
+    }
+    if (qs.isEmpty) {
+      if (html.contains('tgme_widget_message_document') || html.contains('Please open Telegram to view this post')) {
+        throw ApiException('Ye Telegram post web par nahi khulta (file/document ya bari video). Sirf Telegram app se mil sakta hai.');
+      }
+      return null;
+    }
+    var title = RegExp(r'class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)</div>').firstMatch(html)?.group(1) ?? '';
+    title = dec(title.replaceAll(RegExp(r'<[^>]+>'), ' ')).replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (title.length > 80) title = title.substring(0, 80);
+    if (v > 0 && YtDlp.supported) qs.add(const Quality('ytdlp:audio', 'MP3 Audio'));
+    return VideoInfo(
+      url: url,
+      title: title.isEmpty ? 'Telegram $ch $id' : title,
+      thumbnail: thumb,
+      uploader: ch,
+      duration: '',
+      platform: 'Telegram',
+      qualities: qs,
+    );
   }
 
   /// Instagram (public reels/posts) login ke baghair - yt-dlp fail ho to.
@@ -64,55 +132,175 @@ class LocalExtract {
       }
     }
 
-    // 1) Public GraphQL (jo yt-dlp bhi use karta hai)
-    try {
-      final vars = Uri.encodeQueryComponent('{"shortcode":"$code"}');
-      final r = await dio.get(
-        'https://www.instagram.com/graphql/query/?doc_id=8845758582119845&variables=$vars',
-        options: Options(headers: {'User-Agent': ua, 'X-IG-App-ID': '936619743392459', 'Referer': 'https://www.instagram.com/'}),
-      );
-      dynamic m;
-      final body = r.data;
-      if (body is Map) {
-        final data = body['data'];
-        if (data is Map) m = data['xdt_shortcode_media'];
+    void readMedia(dynamic m) {
+      if (m is! Map) return;
+      user = user.isNotEmpty ? user : ((m['owner'] as Map?)?['username'] ?? '').toString();
+      final edges = (((m['edge_media_to_caption'] as Map?)?['edges']) as List?) ?? const [];
+      if (title.isEmpty && edges.isNotEmpty) title = (((edges.first as Map)['node'] as Map?)?['text'] ?? '').toString();
+      final side = ((m['edge_sidecar_to_children'] as Map?)?['edges']) as List?;
+      if (side != null && side.isNotEmpty) {
+        for (final e in side) {
+          addNode((e as Map)['node']);
+        }
+      } else {
+        addNode(m);
       }
-      if (m is Map) {
-        user = ((m['owner'] as Map?)?['username'] ?? '').toString();
-        final edges = (((m['edge_media_to_caption'] as Map?)?['edges']) as List?) ?? const [];
-        if (edges.isNotEmpty) title = (((edges.first as Map)['node'] as Map?)?['text'] ?? '').toString();
-        final side = ((m['edge_sidecar_to_children'] as Map?)?['edges']) as List?;
-        if (side != null && side.isNotEmpty) {
-          for (final e in side) {
-            addNode((e as Map)['node']);
+    }
+
+    // Mobile API wala item (video_versions / image_versions2)
+    void readItem(dynamic it) {
+      if (it is! Map) return;
+      user = user.isNotEmpty ? user : ((it['user'] as Map?)?['username'] ?? '').toString();
+      if (title.isEmpty) title = ((it['caption'] as Map?)?['text'] ?? '').toString();
+      final kids = it['carousel_media'];
+      for (final c in (kids is List && kids.isNotEmpty) ? kids : [it]) {
+        if (c is! Map) continue;
+        final img = (((c['image_versions2'] as Map?)?['candidates']) as List?);
+        final imgUrl = (img != null && img.isNotEmpty) ? ((img.first as Map)['url'] ?? '').toString() : '';
+        if (thumb.isEmpty) thumb = imgUrl;
+        final vv = c['video_versions'];
+        if (vv is List && vv.isNotEmpty) {
+          final v = ((vv.first as Map)['url'] ?? '').toString();
+          if (v.isNotEmpty && seen.add(v)) {
+            vNo++;
+            qs.add(Quality('${directPrefix}mp4|$v', 'Video $vNo (HD)'));
           }
-        } else {
-          addNode(m);
+        } else if (imgUrl.isNotEmpty && seen.add(imgUrl)) {
+          pNo++;
+          qs.add(Quality('${directPrefix}jpg|$imgUrl', 'Photo $pNo (original)'));
         }
       }
-    } catch (_) {}
+    }
 
-    // 2) Embed page
+    const desk = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    final cookie = await Bg.cookies('https://www.instagram.com/');
+    final csrf = RegExp(r'csrftoken=([^;]+)').firstMatch(cookie)?.group(1) ?? '';
+
+    // 1) Agar app ke Browser mein Instagram login hai: mobile API (private/follow wali bhi)
+    if (cookie.contains('sessionid=')) {
+      try {
+        const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+        var id = BigInt.zero;
+        for (final ch in code.substring(0, min(code.length, 11)).split('')) {
+          id = id * BigInt.from(64) + BigInt.from(abc.indexOf(ch));
+        }
+        final r = await dio.get('https://i.instagram.com/api/v1/media/$id/info/',
+            options: Options(headers: {
+              'User-Agent': 'Instagram 337.0.0.35.102 Android (33/13; 420dpi; 1080x2340; samsung; SM-S918B; dm3q; qcom; en_US; 609794297)',
+              'X-IG-App-ID': '567067343352427',
+              'Cookie': cookie,
+            }));
+        final items = (r.data is Map) ? (r.data as Map)['items'] : null;
+        if (items is List && items.isNotEmpty) readItem(items.first);
+      } catch (_) {}
+    }
+
+    // 2) Web GraphQL POST (jaisa instagram.com khud karta hai)
     if (qs.isEmpty) {
       try {
-        final r = await dio.get<String>('https://www.instagram.com/p/$code/embed/captioned/',
-            options: Options(responseType: ResponseType.plain, headers: {'User-Agent': ua}));
-        final html = r.data ?? '';
-        String unesc(String x) => x.replaceAll(r'\u0026', '&').replaceAll(r'\/', '/').replaceAll('&amp;', '&');
-        for (final m in RegExp(r'"video_url\\?":\\?"([^"\\]+)').allMatches(html)) {
-          final v = unesc(m.group(1)!);
-          if (v.startsWith('http') && seen.add(v)) {
-            vNo++;
-            qs.add(Quality('${directPrefix}mp4|$v', 'Video $vNo (phone)'));
-          }
-        }
-        if (qs.isEmpty) {
-          final img = RegExp(r'class="EmbeddedMediaImage"[^>]*src="([^"]+)"').firstMatch(html)?.group(1);
-          if (img != null) qs.add(Quality('${directPrefix}jpg|${unesc(img)}', 'Photo 1 (original)'));
-        }
-        thumb = thumb.isNotEmpty ? thumb : (RegExp(r'"display_url\\?":\\?"([^"\\]+)').firstMatch(html)?.group(1) ?? '');
-        thumb = unesc(thumb);
+        final r = await dio.post('https://www.instagram.com/graphql/query',
+            data: {
+              'av': '0',
+              '__d': 'www',
+              '__user': '0',
+              '__a': '1',
+              'lsd': 'AVqbxe3J_YA',
+              'fb_api_caller_class': 'RelayModern',
+              'fb_api_req_friendly_name': 'PolarisPostActionLoadPostQueryQuery',
+              'variables': '{"shortcode":"$code","fetch_tagged_user_count":null,"hoisted_comment_id":null,"hoisted_reply_id":null}',
+              'server_timestamps': 'true',
+              'doc_id': '8845758582119845',
+            },
+            options: Options(contentType: Headers.formUrlEncodedContentType, headers: {
+              'User-Agent': desk,
+              'X-FB-LSD': 'AVqbxe3J_YA',
+              'X-ASBD-ID': '129477',
+              'X-IG-App-ID': '936619743392459',
+              'X-FB-Friendly-Name': 'PolarisPostActionLoadPostQueryQuery',
+              'X-CSRFToken': csrf,
+              'Origin': 'https://www.instagram.com',
+              'Referer': 'https://www.instagram.com/p/$code/',
+              'Sec-Fetch-Site': 'same-origin',
+              if (cookie.isNotEmpty) 'Cookie': cookie,
+            }));
+        var body = r.data;
+        if (body is String) body = jsonDecode(body);
+        if (body is Map && body['data'] is Map) readMedia((body['data'] as Map)['xdt_shortcode_media']);
       } catch (_) {}
+    }
+
+    // 3) Web GraphQL GET
+    if (qs.isEmpty) {
+      try {
+        final vars = Uri.encodeQueryComponent('{"shortcode":"$code"}');
+        final r = await dio.get('https://www.instagram.com/graphql/query/?doc_id=8845758582119845&variables=$vars',
+            options: Options(headers: {
+              'User-Agent': desk,
+              'X-IG-App-ID': '936619743392459',
+              'Referer': 'https://www.instagram.com/',
+              if (cookie.isNotEmpty) 'Cookie': cookie,
+            }));
+        var body = r.data;
+        if (body is String) body = jsonDecode(body);
+        if (body is Map && body['data'] is Map) readMedia((body['data'] as Map)['xdt_shortcode_media']);
+      } catch (_) {}
+    }
+
+    // 4) ?__a=1 JSON
+    if (qs.isEmpty) {
+      try {
+        final r = await dio.get('https://www.instagram.com/p/$code/?__a=1&__d=dis',
+            options: Options(headers: {'User-Agent': desk, 'X-IG-App-ID': '936619743392459', if (cookie.isNotEmpty) 'Cookie': cookie}));
+        var body = r.data;
+        if (body is String) body = jsonDecode(body);
+        if (body is Map) {
+          final items = body['items'];
+          if (items is List && items.isNotEmpty) readItem(items.first);
+          final gq = body['graphql'];
+          if (qs.isEmpty && gq is Map) readMedia(gq['shortcode_media']);
+        }
+      } catch (_) {}
+    }
+
+    // 5) Embed page (andar JSON double-escaped hota hai)
+    if (qs.isEmpty) {
+      for (final path in ['embed/captioned/', 'embed/']) {
+        if (qs.isNotEmpty) break;
+        try {
+          final r = await dio.get<String>('https://www.instagram.com/p/$code/$path',
+              options: Options(responseType: ResponseType.plain, headers: {'User-Agent': desk}));
+          final html = r.data ?? '';
+          String unesc(String x) {
+            var o = x;
+            for (var i = 0; i < 3; i++) {
+              o = o.replaceAll(r'\\', r'\').replaceAll(r'\/', '/').replaceAll(r'&', '&').replaceAll('&amp;', '&');
+            }
+            return o;
+          }
+          for (final m in RegExp(r'video_url\\*"\s*:\s*\\*"((?:[^"\\]|\\.)+?)\\*"').allMatches(html)) {
+            final v = unesc(m.group(1)!);
+            if (v.startsWith('http') && seen.add(v)) {
+              vNo++;
+              qs.add(Quality('${directPrefix}mp4|$v', 'Video $vNo (phone)'));
+            }
+          }
+          if (thumb.isEmpty) {
+            final t = RegExp(r'display_url\\*"\s*:\s*\\*"((?:[^"\\]|\\.)+?)\\*"').firstMatch(html)?.group(1);
+            if (t != null) thumb = unesc(t);
+          }
+          if (qs.isEmpty) {
+            final img = RegExp(r'class="EmbeddedMediaImage"[^>]*src="([^"]+)"').firstMatch(html)?.group(1);
+            if (img != null) {
+              qs.add(Quality('${directPrefix}jpg|${unesc(img)}', 'Photo 1 (original)'));
+              if (thumb.isEmpty) thumb = unesc(img);
+            }
+          }
+          if (title.isEmpty) {
+            final c = RegExp(r'class="Caption"[^>]*>([\s\S]*?)</div>').firstMatch(html)?.group(1) ?? '';
+            title = c.replaceAll(RegExp(r'<[^>]+>'), ' ');
+          }
+        } catch (_) {}
+      }
     }
     if (qs.isEmpty) return null;
     if (vNo > 0 && YtDlp.supported) qs.add(const Quality('ytdlp:audio', 'MP3 Audio'));

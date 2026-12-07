@@ -76,7 +76,7 @@ class YtDlp {
     final l = m.toLowerCase();
     if (l.contains('unsupported url')) return 'Is link mein video nahi mili (site support nahi ya page par video nahi).';
     if (l.contains('private') || l.contains('login') || l.contains('cookies') || l.contains('sign in')) {
-      return 'Yeh video private / login wali hai.';
+      return 'Yeh video login maangti hai. NexGrab ke Browser tab mein is site par ek dafa login karein, phir dobara Grab dabayein.';
     }
     if (l.contains('unable to download webpage') || l.contains('timed out') || l.contains('network')) {
       return 'Site se rabta nahi hua. Internet check karein ya Tor on kar ke try karein.';

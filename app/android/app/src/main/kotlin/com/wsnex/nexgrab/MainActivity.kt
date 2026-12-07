@@ -94,6 +94,44 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Throwable) { false }
                         result.success(ok); return@setMethodCallHandler
                     }
+                    // Update: Android ka apna Download Manager (app band ho / doosri app khule tab bhi chalta hai)
+                    "sysdl" -> {
+                        val name = call.argument<String>("name")!!
+                        val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)!!
+                        java.io.File(dir, name).delete()
+                        val req = android.app.DownloadManager.Request(android.net.Uri.parse(call.argument<String>("url")))
+                            .setTitle(call.argument<String>("title") ?: name)
+                            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, name)
+                            .setAllowedOverMetered(true).setAllowedOverRoaming(true)
+                        val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                        result.success(dm.enqueue(req)); return@setMethodCallHandler
+                    }
+                    "sysdlStatus" -> {
+                        val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                        val id = (call.argument<Number>("id") ?: 0).toLong()
+                        val out = HashMap<String, Any>()
+                        dm.query(android.app.DownloadManager.Query().setFilterById(id))?.use { c ->
+                            if (c.moveToFirst()) {
+                                out["status"] = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+                                out["done"] = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                                out["total"] = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                                out["reason"] = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_REASON))
+                                val uri = c.getString(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_LOCAL_URI)) ?: ""
+                                out["path"] = if (uri.startsWith("file://")) android.net.Uri.parse(uri).path ?: "" else ""
+                            }
+                        }
+                        result.success(out); return@setMethodCallHandler
+                    }
+                    "sysdlCancel" -> {
+                        val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                        dm.remove((call.argument<Number>("id") ?: 0).toLong())
+                    }
+                    // Browser ki cookies (login wali Instagram waghera)
+                    "cookies" -> {
+                        val c = try { android.webkit.CookieManager.getInstance().getCookie(call.argument<String>("url")) ?: "" } catch (_: Throwable) { "" }
+                        result.success(c); return@setMethodCallHandler
+                    }
                     // Gallery / WhatsApp ko nayi file batao
                     "scan" -> {
                         val path = call.argument<String>("path")

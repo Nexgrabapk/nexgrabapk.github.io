@@ -65,4 +65,30 @@ class Bg {
       return false;
     }
   }
+
+  /// App ke Browser ki cookies is site ke liye ("a=b; c=d")
+  static Future<String> cookies(String url) async {
+    if (!Platform.isAndroid) return '';
+    try {
+      return await _ch.invokeMethod<String>('cookies', {'url': url}) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Android Download Manager se file (update APK). id wapas.
+  static Future<int> sysDownload(String url, String name, String title) async {
+    return await _ch.invokeMethod<int>('sysdl', {'url': url, 'name': name, 'title': title}) ?? 0;
+  }
+
+  /// {status: 1 pending,2 running,4 paused,8 done,16 failed, done, total, path}
+  static Future<Map> sysStatus(int id) async {
+    return await _ch.invokeMethod<Map>('sysdlStatus', {'id': id}) ?? {};
+  }
+
+  static Future<void> sysCancel(int id) async {
+    try {
+      await _ch.invokeMethod('sysdlCancel', {'id': id});
+    } catch (_) {}
+  }
 }

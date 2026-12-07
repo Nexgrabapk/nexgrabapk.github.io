@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../config.dart';
 import '../theme.dart';
 import 'api.dart';
+import 'bg.dart';
 
 /// In-app update: server ki /api/app/version check karta hai,
 /// naya version ho to "Update" button dikhata hai aur APK install karwata hai.
@@ -48,6 +49,7 @@ class Updater {
   static Future<void> _download(BuildContext context, String url, String ver) async {
     final progress = ValueNotifier<double?>(null);
     final token = CancelToken();
+    var sysId = 0;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -69,6 +71,8 @@ class Updater {
           TextButton(
             onPressed: () {
               token.cancel();
+              if (sysId > 0) Bg.sysCancel(sysId);
+              sysId = -1;
               Navigator.pop(c);
             },
             child: const Text('Cancel'),
@@ -76,6 +80,40 @@ class Updater {
         ],
       ),
     );
+    if (Platform.isAndroid) {
+      // Android ka Download Manager: doosri app kholo, screen lock karo, phir bhi chalta rehta hai
+      try {
+        sysId = await Bg.sysDownload(url, 'NexGrab-$ver.apk', 'NexGrab $ver update');
+        var path = '';
+        while (sysId > 0) {
+          await Future.delayed(const Duration(milliseconds: 700));
+          if (sysId <= 0) return;
+          final st = await Bg.sysStatus(sysId);
+          final s = (st['status'] ?? 0) as int;
+          final done = (st['done'] ?? 0) as num, total = (st['total'] ?? 0) as num;
+          progress.value = total > 0 ? done / total : null;
+          if (s == 8) {
+            path = (st['path'] ?? '').toString();
+            break;
+          }
+          if (s == 16 || st.isEmpty) throw Exception('Download ruk gaya (code ${st['reason'] ?? '-'}). Net check kar ke dobara Update dabayein.');
+        }
+        if (sysId <= 0) return;
+        if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+        if (path.isEmpty) {
+          final d = await getExternalStorageDirectory();
+          path = '${d?.path ?? ''}/../files/Download/NexGrab-$ver.apk';
+        }
+        final res = await OpenFilex.open(path, type: 'application/vnd.android.package-archive');
+        if (res.type != ResultType.done && context.mounted) _snack(context, 'Install nahi khul saka: ${res.message}');
+      } catch (e) {
+        if (context.mounted && sysId >= 0) {
+          Navigator.of(context, rootNavigator: true).maybePop();
+          _snack(context, 'Update fail: ${e.toString().replaceFirst('Exception: ', '')}');
+        }
+      }
+      return;
+    }
     try {
       final dir = await getTemporaryDirectory();
       final ext = Platform.isAndroid ? 'apk' : 'exe';

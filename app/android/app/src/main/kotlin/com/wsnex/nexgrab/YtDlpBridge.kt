@@ -48,7 +48,23 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         return m.replace("ERROR: ", "").replace(Regex("\\u001B\\[[0-9;]*m"), "").take(400)
     }
 
-    private fun base(r: YoutubeDLRequest, proxy: String?) {
+    /** App ke Browser mein login ho to wohi cookies yt-dlp ko (Instagram, FB waghera). */
+    private fun cookieFile(url: String): File? = try {
+        val host = android.net.Uri.parse(url).host ?: ""
+        val raw = android.webkit.CookieManager.getInstance().getCookie(url) ?: ""
+        if (host.isEmpty() || raw.isBlank()) null else {
+            val dom = "." + host.removePrefix("www.").removePrefix("m.")
+            val sb = StringBuilder("# Netscape HTTP Cookie File\n")
+            raw.split(";").map { it.trim() }.filter { it.contains("=") }.forEach {
+                val i = it.indexOf('=')
+                sb.append("$dom\tTRUE\t/\tTRUE\t2000000000\t${it.substring(0, i)}\t${it.substring(i + 1)}\n")
+            }
+            File(ctx.cacheDir, "ck_${host.hashCode()}.txt").apply { writeText(sb.toString()) }
+        }
+    } catch (_: Throwable) { null }
+
+    private fun base(r: YoutubeDLRequest, proxy: String?, url: String = "") {
+        if (url.isNotEmpty()) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
         r.addOption("--no-playlist")
         r.addOption("--no-warnings")
         r.addOption("--no-check-certificates")
@@ -143,7 +159,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                 try {
                     ensure()
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
-                    base(r, call.argument<String>("proxy"))
+                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!)
                     r.addOption("-J")
                     val resp = YoutubeDL.getInstance().execute(r)
                     main.post { result.success(resp.out) }
@@ -160,7 +176,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     // Purani adhoori file rehne do - yt-dlp wahin se aage chalata hai (resume)
                     val dir = File(ctx.cacheDir, "ytdlp/$id").apply { mkdirs() }
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
-                    base(r, call.argument<String>("proxy"))
+                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!)
                     r.addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
                     r.addOption("--restrict-filenames")
                     r.addOption("--no-mtime")

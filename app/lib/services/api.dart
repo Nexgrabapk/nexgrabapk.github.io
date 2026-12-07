@@ -68,6 +68,7 @@ class Api {
     final u = url.toLowerCase();
     if (u.contains('youtube.com') || u.contains('youtu.be')) return 'YouTube';
     if (u.contains('instagram.com')) return 'Instagram';
+    if (u.contains('t.me/') || u.contains('telegram.me')) return 'Telegram';
     if (u.contains('facebook.com') || u.contains('fb.watch')) return 'Facebook';
     if (u.contains('tiktok.com')) return 'TikTok';
     if (u.contains('twitter.com') || u.contains('x.com')) return 'X / Twitter';
@@ -137,6 +138,13 @@ class Api {
     // Pehle phone par khud (server ki zaroorat nahi)
     final local = await LocalExtract.tryInfo(url);
     if (local != null) return local;
+    // Telegram band ho to Tor se
+    if (LocalExtract.isTelegram(url) && Tor.I.supported && await Tor.I.ensure()) {
+      try {
+        final t = await LocalExtract.telegram(url, via: Tor.I.dio());
+        if (t != null) return t;
+      } catch (_) {}
+    }
     // Phone ke andar yt-dlp (server ki zaroorat nahi) - 1000+ sites
     String? ytErr;
     if (YtDlp.supported) {
