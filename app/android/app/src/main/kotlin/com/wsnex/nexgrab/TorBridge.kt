@@ -29,7 +29,9 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
         try {
             val rc = TorService.getTorrc(ctx)
             rc.parentFile?.mkdirs()
-            rc.writeText("SocksPort $SOCKS IsolateSOCKSAuth\nHTTPTunnelPort $HTTP\nMaxCircuitDirtiness 3600\nCircuitBuildTimeout 30\nLearnCircuitBuildTimeout 0\n")
+            rc.writeText("SocksPort $SOCKS IsolateSOCKSAuth\nHTTPTunnelPort $HTTP\nMaxCircuitDirtiness 3600\n" +
+                // Jin mulkon mein umar-check qanoon hai wahan ke exit par video sites 451/403 deti hain
+                "ExcludeExitNodes {us},{gb},{fr},{au},{de},{it},{ca}\nStrictNodes 0\nCircuitBuildTimeout 30\nLearnCircuitBuildTimeout 0\n")
         } catch (_: Throwable) {}
         state = "starting"; progress = 0; emit()
         val c = object : ServiceConnection {

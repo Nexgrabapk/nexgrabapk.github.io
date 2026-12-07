@@ -151,7 +151,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Padding(
                     padding: EdgeInsets.only(bottom: 8),
                     child: Text(
-                      'Tor on ho to Browser aur saari downloads Tor se jati hain. Band sites (jaise xhamster) Tor off ho tab bhi khud Tor se try hoti hain.',
+                      'Tor on ho to Browser aur saari downloads Tor se jati hain. Band sites Tor off ho tab bhi khud Tor se try hoti hain.',
                       style: TextStyle(color: NX.muted, fontSize: 12),
                     ),
                   ),

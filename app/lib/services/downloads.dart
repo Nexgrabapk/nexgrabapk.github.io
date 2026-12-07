@@ -489,7 +489,7 @@ class Downloads extends ChangeNotifier {
     final tor = item.qid.startsWith('ytdlp-tor:');
     final max = tor ? 6 : 3;
     // Tor par 403 = us exit IP ko site ne roka; naye raaste se dobara
-    final blocked = tor && RegExp(r'HTTP Error 4(03|10|29)|Forbidden|File nahi bani|fragment|timed out', caseSensitive: false).hasMatch(item.error);
+    final blocked = tor && RegExp(r'HTTP Error 4(03|04|10|29|51)|Forbidden|legal reasons|File nahi bani|fragment|timed out', caseSensitive: false).hasMatch(item.error);
     if (item.status == DlStatus.cancelled || item.tries >= max || !(_netError(item.error) || blocked)) return false;
     item.tries++;
     item.status = DlStatus.queued;

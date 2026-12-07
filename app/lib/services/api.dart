@@ -149,7 +149,7 @@ class Api {
     String? ytErr;
     if (YtDlp.supported) {
       final onion = isOnion(url);
-      // Tor on ho to sab Tor se (band sites jaise xhamster bhi khulti hain)
+      // Tor on ho to sab Tor se (mulk mein band sites bhi khulti hain)
       final wantTor = onion || Tor.I.isOn;
       if (!wantTor) {
         try {
