@@ -19,7 +19,7 @@ class DownloadItem {
   final String id;
   final String url;
   String title;
-  final String thumbnail;
+  String thumbnail;
   final String platform;
   final String quality;
   DlStatus status;
@@ -141,6 +141,22 @@ class Downloads extends ChangeNotifier {
       notifyListeners();
       _notify();
     }
+  }
+
+  /// Download hone ke baad apni thumbnail: image ho to wohi, video ho to us ka frame.
+  Future<void> _localThumb(DownloadItem item) async {
+    try {
+      final p = item.path.toLowerCase();
+      if (RegExp(r'\.(jpg|jpeg|png|webp|gif)$').hasMatch(p)) {
+        item.thumbnail = item.path;
+        return;
+      }
+      if (!RegExp(r'\.(mp4|m4v|mkv|webm|mov|3gp|avi)$').hasMatch(p)) return;
+      final dir = await getTemporaryDirectory();
+      final out = '${dir.path}/thumb_${item.id}.jpg';
+      final ok = await Bg.thumb(item.path, out);
+      if (ok) item.thumbnail = out;
+    } catch (_) {}
   }
 
   /// Notification mein progress bar
@@ -384,6 +400,7 @@ class Downloads extends ChangeNotifier {
       item.status = DlStatus.done;
       if (item.total == 0) item.total = item.received;
       Bg.scan(item.path);
+      if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
         item.status = DlStatus.cancelled;
@@ -467,6 +484,7 @@ class Downloads extends ChangeNotifier {
       item.pct = null;
       item.status = DlStatus.done;
       Bg.scan(dest);
+      if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
     } catch (e) {
       if (item.status != DlStatus.cancelled) {
         item.status = DlStatus.failed;

@@ -9,6 +9,7 @@ import '../services/api.dart';
 import '../services/downloads.dart';
 import '../services/tor.dart';
 import '../theme.dart';
+import '../widgets/nx_thumb.dart';
 
 /// Page par mili hui ek video / image.
 class PageMedia {
@@ -79,12 +80,13 @@ function pick(el){
   if(media && (!media.url || /^(blob|data):/.test(media.url))) media=null;
   return (media||link)?{media:media,link:link}:null;
 }
-document.addEventListener('touchstart',function(e){var p=pick(e.target); if(!p) return;
+var O={passive:true,capture:true};
+window.addEventListener('touchstart',function(e){clearTimeout(t); var p=pick(e.target); if(!p) return;
   var tc=e.touches&&e.touches[0]; sx=tc?tc.clientX:0; sy=tc?tc.clientY:0;
-  t=setTimeout(function(){ try{NexGrab.postMessage(JSON.stringify(p));}catch(x){} },600);},{passive:true});
-document.addEventListener('touchmove',function(e){var tc=e.touches&&e.touches[0]; if(tc && (Math.abs(tc.clientX-sx)>12||Math.abs(tc.clientY-sy)>12)) clearTimeout(t);},{passive:true});
-['touchend','touchcancel'].forEach(function(n){document.addEventListener(n,function(){clearTimeout(t)},{passive:true});});
-document.addEventListener('contextmenu',function(e){ if(pick(e.target)) e.preventDefault(); });
+  t=setTimeout(function(){ try{NexGrab.postMessage(JSON.stringify(p));}catch(x){} },600);},O);
+window.addEventListener('touchmove',function(e){var tc=e.touches&&e.touches[0]; if(tc && (Math.abs(tc.clientX-sx)>12||Math.abs(tc.clientY-sy)>12)) clearTimeout(t);},O);
+['touchend','touchcancel','scroll'].forEach(function(n){window.addEventListener(n,function(){clearTimeout(t)},O);});
+window.addEventListener('contextmenu',function(e){ if(pick(e.target)) e.preventDefault(); },{capture:true});
 })();
 ''';
 
@@ -177,6 +179,7 @@ class BrowserScreenState extends State<BrowserScreen> {
     c.setNavigationDelegate(NavigationDelegate(
       onProgress: (p) {
         tab.progress = p / 100;
+        if (p >= 40) c.runJavaScript(_holdJs).catchError((_) {});
         if (tab == _tab && mounted) setState(() {});
       },
       onPageStarted: (u) {
@@ -198,6 +201,7 @@ class BrowserScreenState extends State<BrowserScreen> {
         if (ch.url != null) {
           tab.url = ch.url!;
           // Single-page sites (YouTube, Instagram): naye video par dobara scan
+          c.runJavaScript(_holdJs).catchError((_) {});
           Future.delayed(const Duration(milliseconds: 1500), () => _scan(tab).then((_) => _sync(tab)));
           _sync(tab);
         }
@@ -356,6 +360,7 @@ class BrowserScreenState extends State<BrowserScreen> {
                 onTap: () {
                   Navigator.pop(c);
                   setState(() => _newTab(linkUrl));
+                  _toast('Naya tab khula (${_tabs.length} tabs)');
                 },
               ),
             if (linkUrl != null)
@@ -449,7 +454,7 @@ class BrowserScreenState extends State<BrowserScreen> {
                   width: 54,
                   height: 36,
                   child: m.thumb.isNotEmpty
-                      ? Image.network(m.thumb, fit: BoxFit.cover, errorBuilder: (a, b, d) => _ph(m))
+                      ? NxThumb(m.thumb, icon: m.type == 'image' ? Icons.image_rounded : Icons.movie_rounded)
                       : _ph(m),
                 ),
               ),

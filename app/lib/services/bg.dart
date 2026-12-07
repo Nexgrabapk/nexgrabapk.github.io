@@ -55,4 +55,14 @@ class Bg {
       await _ch.invokeMethod('scan', {'path': path});
     } catch (_) {}
   }
+
+  /// Video ka ek frame tasveer bana kar [out] mein (thumbnail)
+  static Future<bool> thumb(String video, String out) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _ch.invokeMethod<bool>('thumb', {'path': video, 'out': out}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

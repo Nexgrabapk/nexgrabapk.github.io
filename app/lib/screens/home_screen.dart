@@ -5,6 +5,7 @@ import '../services/api.dart';
 import '../services/downloads.dart';
 import '../services/settings.dart';
 import '../theme.dart';
+import '../widgets/nx_thumb.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onStarted;
@@ -229,11 +230,7 @@ class HomeScreenState extends State<HomeScreen> {
                   height: 66,
                   child: info.thumbnail.isEmpty
                       ? _thumbPlaceholder(info.direct)
-                      : Image.network(
-                          info.thumbnail,
-                          fit: BoxFit.cover,
-                          errorBuilder: (c, e, s) => _thumbPlaceholder(info.direct),
-                        ),
+                      : NxThumb(info.thumbnail),
                 ),
               ),
               const SizedBox(width: 10),

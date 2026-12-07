@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../services/downloads.dart';
 import '../theme.dart';
+import '../widgets/nx_thumb.dart';
 
 class DownloadsScreen extends StatelessWidget {
   const DownloadsScreen({super.key});
@@ -91,9 +92,7 @@ class _Tile extends StatelessWidget {
                 child: SizedBox(
                   width: 64,
                   height: 40,
-                  child: item.thumbnail.isEmpty
-                      ? _ph()
-                      : Image.network(item.thumbnail, fit: BoxFit.cover, errorBuilder: (c, e, s) => _ph()),
+                  child: item.thumbnail.isEmpty ? _ph() : NxThumb(item.thumbnail),
                 ),
               ),
               const SizedBox(width: 10),

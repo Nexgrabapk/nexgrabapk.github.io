@@ -78,6 +78,22 @@ class MainActivity : FlutterActivity() {
                             } catch (_: Throwable) {}
                         }
                     }
+                    // Video ka frame -> thumbnail jpg
+                    "thumb" -> {
+                        val ok = try {
+                            val r = android.media.MediaMetadataRetriever()
+                            r.setDataSource(call.argument<String>("path"))
+                            val bmp = r.getFrameAtTime(1_000_000L) ?: r.frameAtTime
+                            r.release()
+                            if (bmp != null) {
+                                java.io.FileOutputStream(call.argument<String>("out")!!).use {
+                                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it)
+                                }
+                                true
+                            } else false
+                        } catch (_: Throwable) { false }
+                        result.success(ok); return@setMethodCallHandler
+                    }
                     // Gallery / WhatsApp ko nayi file batao
                     "scan" -> {
                         val path = call.argument<String>("path")
