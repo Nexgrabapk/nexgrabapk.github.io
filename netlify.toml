@@ -1,0 +1,17 @@
+# Netlify copy of the NexGrab website (mobile data par bhi chale).
+# Har build par GitHub Releases se latest APK / Setup / Extension "files/" mein aa jati hain.
+[build]
+  base = "."
+  publish = "docs"
+  command = "bash tools/netlify_build.sh"
+
+[[headers]]
+  for = "/files/*.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Content-Disposition = "attachment"
+
+[[headers]]
+  for = "/files/*.exe"
+  [headers.values]
+    Content-Disposition = "attachment"

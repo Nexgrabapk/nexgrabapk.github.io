@@ -102,3 +102,17 @@ jobs:
         with:
           tag_name: v${{ needs.android.outputs.v }}
           files: dist/NexGrab-Windows-Setup.exe
+
+  netlify-refresh:
+    # Nayi files release hone ke baad Netlify wali copy dobara build ho (naye APK ke saath)
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "v${{ needs.android.outputs.v }} $(date -u +%FT%TZ)" > docs/version.txt
+          git config user.name "nexgrab-bot"
+          git config user.email "nexgrab-bot@users.noreply.github.com"
+          git add docs/version.txt
+          git commit -m "Release v${{ needs.android.outputs.v }} files ready" || exit 0
+          git push
