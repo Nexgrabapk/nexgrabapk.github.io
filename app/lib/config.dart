@@ -2,7 +2,7 @@
 /// aur pubspec.yaml ka version badalna hai.
 class AppConfig {
   static const String appName = 'NexGrab';
-  static const String appVersion = '1.5.6';
+  static const String appVersion = '1.5.7';
   static const String developer = 'WSNex';
 
   /// Hugging Face Space (WSNex/nexgrab-api) ka address.
@@ -12,5 +12,5 @@ class AppConfig {
 
   static const String website = 'https://nexgrabapk.github.io';
 
-  static const String defaultServer = 'https://wsnex-nexgrab-api.hf.space';
+  static const String defaultServer = 'https://nexgrab-api-n28k.onrender.com';
 }

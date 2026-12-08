@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg tor ca-c
 RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
 COPY --chown=user requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && pip install --no-cache-dir -U yt-dlp
+RUN pip install --no-cache-dir -r requirements.txt && pip install --no-cache-dir -U --pre "yt-dlp[default]"
 COPY --chown=user . .
 RUN chmod +x start.sh
 USER user

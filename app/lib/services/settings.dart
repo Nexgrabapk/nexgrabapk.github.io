@@ -12,7 +12,9 @@ class Settings {
   static SharedPreferences get prefs => _p;
 
   static String get server {
-    final s = _p.getString('server') ?? AppConfig.defaultServer;
+    var s = _p.getString('server') ?? AppConfig.defaultServer;
+    // Purana band server (Hugging Face) -> naya
+    if (s.contains('hf.space')) s = AppConfig.defaultServer;
     return s.endsWith('/') ? s.substring(0, s.length - 1) : s;
   }
 

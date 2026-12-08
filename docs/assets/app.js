@@ -1,6 +1,6 @@
 // NexGrab web downloader - sirf NexGrab server se baat karta hai, koi video GitHub par nahi.
 (function(){
-  var SERVER = 'https://wsnex-nexgrab-api.hf.space';
+  var SERVER = 'https://nexgrab-api-n28k.onrender.com';
   var $ = function(id){return document.getElementById(id)};
   var inp=$('url'), go=$('go'), msg=$('msg'), res=$('result');
   if(!inp) return;
