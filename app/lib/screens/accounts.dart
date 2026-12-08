@@ -20,6 +20,10 @@ const nxAccounts = [
       Icons.camera_alt_rounded),
   NxAccount('Facebook', 'https://www.facebook.com/', 'https://m.facebook.com/login/', 'c_user=', Icons.facebook_rounded),
   NxAccount('X (Twitter)', 'https://x.com/', 'https://x.com/i/flow/login', 'auth_token=', Icons.alternate_email_rounded),
+  // YouTube "bot nahi ho / login" maange to apne Google account se
+  NxAccount('YouTube', 'https://www.youtube.com/',
+      'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F', 'SAPISID=',
+      Icons.smart_display_rounded),
 ];
 
 class Accounts {
@@ -39,6 +43,7 @@ class Accounts {
     if (h.contains('instagram.com')) return nxAccounts[0];
     if (h.contains('facebook.com') || h.contains('fb.watch')) return nxAccounts[1];
     if (h == 'x.com' || h.endsWith('.x.com') || h.contains('twitter.com')) return nxAccounts[2];
+    if (h.contains('youtube.com') || h == 'youtu.be') return nxAccounts[3];
     return null;
   }
 }

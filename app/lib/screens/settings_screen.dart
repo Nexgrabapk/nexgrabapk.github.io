@@ -167,7 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
         if (Platform.isAndroid) ...[
           const SizedBox(height: 10),
-          _title('Accounts (Instagram / Facebook / X)'),
+          _title('Accounts (Instagram / Facebook / X / YouTube)'),
           const AccountsCard(),
         ],
         const SizedBox(height: 10),

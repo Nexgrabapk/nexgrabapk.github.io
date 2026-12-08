@@ -122,12 +122,13 @@ class DesktopYtDlp {
 
   /// Download; file ka path wapas. onLine: yt-dlp ki har progress line.
   static Future<String> download(String id, String url, String q,
-      {String? proxy, int conns = 8, bool alt = false, void Function(double p, String line)? onLine}) async {
+      {String? proxy, int conns = 8, bool alt = false, String? referer, void Function(double p, String line)? onLine}) async {
     await binDir();
     final dir = Directory('${(await getTemporaryDirectory()).path}\\nexgrab\\$id');
     await dir.create(recursive: true);
     final args = [
       ..._base(proxy, alt: alt),
+      if (referer != null) ...['--referer', referer],
       '-o', '${dir.path}\\%(title).80B.%(ext)s',
       '--restrict-filenames',
       '--no-mtime',

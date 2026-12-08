@@ -184,6 +184,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     val dir = File(ctx.cacheDir, "ytdlp/$id").apply { mkdirs() }
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
                     base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true)
+                    call.argument<String>("referer")?.takeIf { it.startsWith("http") }?.let { r.addOption("--referer", it) }
                     r.addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
                     r.addOption("--restrict-filenames")
                     r.addOption("--no-mtime")

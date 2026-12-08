@@ -175,20 +175,20 @@ class YtDlp {
 
   /// Download: temp file ka path wapas (phir Downloads folder mein move hota hai).
   static Future<String> download(String id, String url, String q,
-      {String? proxy, bool h264 = true, int conns = 8, void Function(double p, String stage)? onProgress}) async {
+      {String? proxy, bool h264 = true, int conns = 8, String? referer, void Function(double p, String stage)? onProgress}) async {
     try {
-      return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, onProgress: onProgress);
+      return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress);
     } catch (e) {
       if (!_ytRetry(url, e) || '$e'.contains('Cancel')) rethrow;
-      return _download(id, url, q, proxy: proxy, h264: h264, conns: conns, onProgress: onProgress, alt: true);
+      return _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress, alt: true);
     }
   }
 
   static Future<String> _download(String id, String url, String q,
-      {String? proxy, bool h264 = true, int conns = 8, void Function(double p, String stage)? onProgress, bool alt = false}) async {
+      {String? proxy, bool h264 = true, int conns = 8, String? referer, void Function(double p, String stage)? onProgress, bool alt = false}) async {
     if (Platform.isWindows) {
       try {
-        return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, alt: alt, onLine: (p, line) {
+        return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, alt: alt, referer: referer, onLine: (p, line) {
           if (line == 'convert') {
             onProgress?.call(1, 'convert');
             return;
@@ -204,7 +204,7 @@ class YtDlp {
     _wire();
     if (onProgress != null) _progress[id] = onProgress;
     try {
-      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt});
+      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt, 'referer': referer});
       if (p == null) throw Exception('File nahi bani');
       return p;
     } on PlatformException catch (e) {

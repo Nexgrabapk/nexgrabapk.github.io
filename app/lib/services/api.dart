@@ -185,6 +185,14 @@ class Api {
         }
       }
     }
+    // yt-dlp ka us site wala hissa toot gaya ho (site ne page badla): page khud parh kar video dhoondo
+    if (!isDirect(url) && !noTor(url)) {
+      final viaTor = Tor.I.supported && (Tor.I.isOn || isOnion(url) || (ytErr != null && YtDlp.isBlockedError(ytErr)));
+      try {
+        final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure() ? Tor.I.dio() : null);
+        if (pm != null) return pm;
+      } catch (_) {}
+    }
     // Universal: link kisi bhi file ka ho (zip, apk, pdf, video...) to asli naam/type ke saath seedha
     final file = await _probeFile(url);
     if (file != null) return file;

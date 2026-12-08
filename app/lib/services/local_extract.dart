@@ -48,6 +48,63 @@ class LocalExtract {
     return null;
   }
 
+  /// Universal: kisi bhi page ke andar chhupe video links (mp4 / m3u8) khud dhoondo.
+  /// Jab yt-dlp ka us site wala hissa toot jaye (site ne page badla) tab bhi kaam kare.
+  static Future<VideoInfo?> pageMedia(String url, {Dio? via}) async {
+    final dio = via ??
+        Dio(BaseOptions(connectTimeout: const Duration(seconds: 25), receiveTimeout: const Duration(seconds: 40)));
+    final r = await dio.get<String>(url,
+        options: Options(responseType: ResponseType.plain, headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+        }));
+    final html = r.data ?? '';
+    final norm = html
+        .replaceAll(r'\/', '/')
+        .replaceAll(r'/', '/')
+        .replaceAll(r'&', '&')
+        .replaceAll('&amp;', '&');
+    final re = RegExp(r'https?://[^\s"<>\\]+?\.(?:mp4|m3u8)(?:\?[^\s"<>\\]*)?', caseSensitive: false);
+    final bad = RegExp(r'preview|trailer|thumb|sprite|teaser|/ads?/|vast|\.jpg|\.webp', caseSensitive: false);
+    final mp4 = <int, String>{};
+    final hls = <String>[];
+    for (final m in re.allMatches(norm)) {
+      final u = m.group(0)!.replaceAll("'", '');
+      if (bad.hasMatch(u)) continue;
+      if (u.toLowerCase().contains('.m3u8')) {
+        if (!hls.contains(u)) hls.add(u);
+      } else {
+        final h = int.tryParse(RegExp(r'(\d{3,4})p').firstMatch(u)?.group(1) ?? '') ?? 0;
+        mp4.putIfAbsent(h, () => u);
+      }
+    }
+    if (mp4.isEmpty && hls.isEmpty) return null;
+    String meta(String prop) =>
+        RegExp('<meta[^>]+(?:property|name)="$prop"[^>]+content="([^"]*)"').firstMatch(html)?.group(1) ??
+        RegExp('<meta[^>]+content="([^"]*)"[^>]+(?:property|name)="$prop"').firstMatch(html)?.group(1) ??
+        '';
+    var title = meta('og:title');
+    if (title.isEmpty) title = RegExp(r'<title>([^<]*)</title>').firstMatch(html)?.group(1)?.trim() ?? 'Video';
+    title = title.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'");
+    final qs = <Quality>[];
+    // HLS: sab qualities ek saath, yt-dlp sab se behtar chunta hai
+    if (hls.isNotEmpty && YtDlp.supported) qs.add(Quality('ytdlpurl:${hls.first}', 'Best (HLS)'));
+    final hs = mp4.keys.toList()..sort((a, b) => b.compareTo(a));
+    for (final h in hs) {
+      qs.add(Quality('${directPrefix}mp4|${mp4[h]}', h > 0 ? '${h}p (MP4)' : 'MP4'));
+    }
+    if (qs.isEmpty) return null;
+    return VideoInfo(
+      url: url,
+      title: title,
+      thumbnail: meta('og:image').replaceAll('&amp;', '&'),
+      uploader: '',
+      duration: '',
+      platform: Api.platformOf(url),
+      qualities: qs,
+    );
+  }
+
   /// Telegram public channel post (t.me/channel/123): video, photos, GIF
   static Future<VideoInfo?> telegram(String url, {Dio? via}) async {
     final u = Uri.parse(url);

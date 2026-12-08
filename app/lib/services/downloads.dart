@@ -481,6 +481,19 @@ class Downloads extends ChangeNotifier {
 
   /// YouTube ne phone ke yt-dlp se login / "bot nahi ho" maanga -> YouTube ki apni stream (login nahi chahiye)
   Future<bool> _ytFallback(DownloadItem item) async {
+    if (item.platform == 'YouTube' && item.qid.startsWith(LocalExtract.directPrefix) && !item.ytAlt && YtDlp.supported) {
+      // YouTube ki seedhi stream ne mana kiya (403) -> yt-dlp (doosre YouTube clients ke saath)
+      item.ytAlt = true;
+      final h = RegExp(r'(\d{3,4})p').firstMatch(item.quality)?.group(1);
+      item.qid = item.quality.startsWith('Audio') ? 'ytdlp:audio' : 'ytdlp:${h ?? 'best'}';
+      item.status = DlStatus.queued;
+      item.error = '';
+      item.received = item.total = 0;
+      item.pct = null;
+      Future.delayed(const Duration(milliseconds: 500), _pump);
+      _changed();
+      return true;
+    }
     if (item.platform != 'YouTube' || !item.qid.startsWith('ytdlp') || item.ytAlt) return false;
     if (!RegExp(r'login|sign in|bot|cookies', caseSensitive: false).hasMatch(item.error)) return false;
     item.ytAlt = true;
@@ -548,8 +561,12 @@ class Downloads extends ChangeNotifier {
 
   /// Phone ke andar yt-dlp se download, phir Downloads/NexGrab mein asli naam ke saath.
   Future<void> _runYtdlp(DownloadItem item) async {
-    final viaTor = item.qid.startsWith('ytdlp-tor:');
-    final q = item.qid.substring(item.qid.indexOf(':') + 1);
+    // ytdlpurl:<m3u8> = page se mila video stream, yt-dlp seedha usi ko utaare
+    final direct = item.qid.startsWith('ytdlpurl:');
+    final target = direct ? item.qid.substring('ytdlpurl:'.length) : item.url;
+    final viaTor = item.qid.startsWith('ytdlp-tor:') ||
+        (direct && Tor.I.supported && (Tor.I.isOn || Api.isOnion(item.url)) && !Api.noTor(item.url));
+    final q = direct ? 'best' : item.qid.substring(item.qid.indexOf(':') + 1);
     try {
       if (viaTor && !await Tor.I.ensure()) {
         throw Exception('Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
@@ -558,7 +575,7 @@ class Downloads extends ChangeNotifier {
       item.pct = 0;
       item.parts = viaTor ? 4 : Settings.connections * 2;
       _changed();
-      final temp = await YtDlp.download(item.id, item.url, q,
+      final temp = await YtDlp.download(item.id, target, q, referer: direct ? item.url : null,
           proxy: viaTor ? (item.tries == 0 ? Tor.I.proxyUrl : Tor.I.proxyFor('${item.id}-${item.tries}')) : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
         item.pct = p;
         item.stage = stage;
