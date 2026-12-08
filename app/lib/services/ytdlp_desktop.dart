@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -14,29 +15,78 @@ class DesktopYtDlp {
   static Future<void>? _updating;
 
   static String get _exeDir => File(Platform.resolvedExecutable).parent.path;
+  static String? _ff;
 
-  /// yt-dlp.exe ka folder (ffmpeg bhi wahin)
+  // yt-dlp ka "folder" wala roop (yt-dlp_win.zip): yeh apni doosri copy nahi chalata,
+  // is liye koi CMD window nahi khulti (single yt-dlp.exe har dafa ek console kholta tha).
+  static const _zipUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip';
+
+  static bool _isDirBuild(String d) => File('$d\\yt-dlp.exe').existsSync() && Directory('$d\\_internal').existsSync();
+
+  /// yt-dlp.exe ka folder
   static Future<String> binDir() async {
     if (_bin != null) return _bin!;
     final bundled = '$_exeDir\\tools';
-    final sup = '${(await getApplicationSupportDirectory()).path}\\tools';
-    // Updates ke liye likhne wali jagah: pehle app ke saath wala folder (user install = likh sakte hain)
-    for (final d in [bundled, sup]) {
-      if (File('$d\\yt-dlp.exe').existsSync()) return _bin = d;
+    final sup = '${(await getApplicationSupportDirectory()).path}\\ytdlp';
+    _ff = File('$bundled\\ffmpeg.exe').existsSync() ? bundled : null;
+    // Naya download kiya hua (update) pehle, phir installer wala
+    for (final d in [sup, bundled]) {
+      if (_isDirBuild(d)) return _bin = d;
     }
-    await Directory(sup).create(recursive: true);
-    await Dio().download('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', '$sup\\yt-dlp.exe');
+    await _fetch(sup);
     return _bin = sup;
+  }
+
+  /// Naya yt-dlp (zip) utaar kar [dir] mein rakho
+  static Future<void> _fetch(String dir) async {
+    final tmp = '${(await getTemporaryDirectory()).path}\\ytdlp_new';
+    final zip = '$tmp.zip';
+    await Dio().download(_zipUrl, zip);
+    try {
+      await Directory(tmp).delete(recursive: true);
+    } catch (_) {}
+    await extractFileToDisk(zip, tmp);
+    // zip ke andar ek folder ho sakta hai
+    var root = tmp;
+    if (!File('$tmp\\yt-dlp.exe').existsSync()) {
+      final sub = Directory(tmp).listSync().whereType<Directory>().firstWhere(
+            (d) => File('${d.path}\\yt-dlp.exe').existsSync(),
+            orElse: () => Directory(tmp),
+          );
+      root = sub.path;
+    }
+    if (!File('$root\\yt-dlp.exe').existsSync()) throw Exception('yt-dlp nahi mila');
+    try {
+      await Directory(dir).delete(recursive: true);
+    } catch (_) {}
+    await Directory(root).rename(dir).catchError((_) async {
+      // doosri drive ho to copy
+      await Process.run('xcopy', [root, dir, '/E', '/I', '/Y', '/Q']);
+      return Directory(dir);
+    });
+    try {
+      await File(zip).delete();
+    } catch (_) {}
   }
 
   static Future<String> get _exe async => '${await binDir()}\\yt-dlp.exe';
 
-  /// Har start par chupke se naya yt-dlp (sites badalti rehti hain)
+  /// Hafte mein ek dafa chupke se naya yt-dlp (sites badalti rehti hain)
   static Future<void> selfUpdate() => _updating ??= () async {
         try {
-          final p = await Process.start(await _exe, ['-U'], mode: ProcessStartMode.detachedWithStdio);
-          await p.stdout.drain<void>();
-          await p.stderr.drain<void>();
+          final f = File('${(await getApplicationSupportDirectory()).path}\\ytdlp_updated.txt');
+          final last = f.existsSync() ? DateTime.tryParse(f.readAsStringSync().trim()) : null;
+          if (last == null) {
+            // Pehli dafa: installer wala yt-dlp abhi naya hai
+            f.writeAsStringSync(DateTime.now().toIso8601String());
+            return;
+          }
+          if (DateTime.now().difference(last).inDays < 7) return;
+          final sup = '${(await getApplicationSupportDirectory()).path}\\ytdlp';
+          if (_procs.isNotEmpty) return; // download chal raha ho to abhi nahi
+          await _fetch(sup);
+          _bin = sup;
+          f.writeAsStringSync(DateTime.now().toIso8601String());
         } catch (_) {}
       }();
 
@@ -52,7 +102,7 @@ class DesktopYtDlp {
         '--no-playlist',
         '--no-warnings',
         '--no-check-certificates',
-        if (_bin != null && File('$_bin\\ffmpeg.exe').existsSync()) ...['--ffmpeg-location', _bin!],
+        if (_ff != null) ...['--ffmpeg-location', _ff!],
         '--socket-timeout', proxy == null ? '40' : '90',
         '--retries', proxy == null ? '5' : '15',
         '--fragment-retries', proxy == null ? '15' : '40',
@@ -127,7 +177,7 @@ class DesktopYtDlp {
     if (p == null) return;
     try {
       // yt-dlp apne bachay (ffmpeg) ke saath band
-      Process.run('taskkill', ['/PID', '${p.pid}', '/T', '/F']);
+      Process.start('taskkill', ['/PID', '${p.pid}', '/T', '/F'], mode: ProcessStartMode.detached);
     } catch (_) {
       p.kill();
     }

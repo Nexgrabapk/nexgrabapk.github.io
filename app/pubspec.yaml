@@ -2,7 +2,7 @@ name: nexgrab
 description: "NexGrab - Video Downloader by WSNex"
 publish_to: 'none'
 
-version: 1.6.1+31
+version: 1.6.2+32
 
 environment:
   sdk: '^3.9.0'
@@ -25,6 +25,7 @@ dependencies:
   window_manager: ^0.4.3
   tray_manager: ^0.2.3
   launch_at_startup: ^0.3.1
+  archive: ^3.6.1
 
 dev_dependencies:
   flutter_test:

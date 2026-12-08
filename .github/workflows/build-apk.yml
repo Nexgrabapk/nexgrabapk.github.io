@@ -99,7 +99,12 @@ jobs:
         run: |
           T=build/windows/x64/runner/Release/tools
           mkdir -p $T
-          curl -sSL -o $T/yt-dlp.exe https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          # Folder wala yt-dlp (CMD window nahi khulti)
+          curl -fsSL -o ytd.zip https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip
+          unzip -q ytd.zip -d ytd
+          Y=$(dirname "$(find ytd -name yt-dlp.exe | head -1)")
+          cp -r "$Y"/. $T/
+          test -d $T/_internal
           curl -sSL -o ff.zip https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
           unzip -q ff.zip -d ff
           cp ff/*/bin/* $T/
