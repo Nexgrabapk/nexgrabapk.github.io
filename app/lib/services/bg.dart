@@ -91,4 +91,12 @@ class Bg {
       await _ch.invokeMethod('sysdlCancel', {'id': id});
     } catch (_) {}
   }
+
+  /// Is site ka account hatao (cookies saaf)
+  static Future<void> clearCookies(String url) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _ch.invokeMethod('clearCookies', {'url': url});
+    } catch (_) {}
+  }
 }

@@ -127,6 +127,22 @@ class MainActivity : FlutterActivity() {
                         val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                         dm.remove((call.argument<Number>("id") ?: 0).toLong())
                     }
+                    // Account hatao: us site ki saari cookies khatam
+                    "clearCookies" -> {
+                        try {
+                            val url = call.argument<String>("url")!!
+                            val cm = android.webkit.CookieManager.getInstance()
+                            val host = android.net.Uri.parse(url).host ?: ""
+                            val base = host.removePrefix("www.").removePrefix("m.")
+                            (cm.getCookie(url) ?: "").split(";").map { it.trim().substringBefore("=") }.filter { it.isNotEmpty() }.forEach { n ->
+                                for (d in listOf(host, ".$base", base)) {
+                                    cm.setCookie("https://$d/", "$n=; Max-Age=0; Path=/; Domain=$d")
+                                    cm.setCookie("https://$d/", "$n=; Max-Age=0; Path=/")
+                                }
+                            }
+                            cm.flush()
+                        } catch (_: Throwable) {}
+                    }
                     // Browser ki cookies (login wali Instagram waghera)
                     "cookies" -> {
                         val c = try { android.webkit.CookieManager.getInstance().getCookie(call.argument<String>("url")) ?: "" } catch (_: Throwable) { "" }

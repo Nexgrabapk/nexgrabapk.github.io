@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,6 +6,7 @@ import '../services/api.dart';
 import '../services/downloads.dart';
 import '../services/settings.dart';
 import '../theme.dart';
+import 'accounts.dart';
 import '../widgets/nx_thumb.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -148,6 +150,19 @@ class HomeScreenState extends State<HomeScreen> {
               if (_error.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(_error, style: const TextStyle(color: NX.red, fontSize: 13)),
+                if (Platform.isAndroid && Accounts.forUrl(_ctrl.text) != null && _error.toLowerCase().contains('login'))
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () async {
+                        final a = Accounts.forUrl(_ctrl.text)!;
+                        if (await Accounts.connect(context, a)) _fetch();
+                      },
+                      icon: const Icon(Icons.login_rounded, size: 18),
+                      label: Text('${Accounts.forUrl(_ctrl.text)!.name} account connect karo'),
+                    ),
+                  ),
                 if (Api.extractUrl(_ctrl.text) != null)
                   Align(
                     alignment: Alignment.centerLeft,

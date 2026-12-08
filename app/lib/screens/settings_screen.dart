@@ -11,6 +11,7 @@ import '../services/settings.dart';
 import '../services/tor.dart';
 import '../services/updater.dart';
 import '../theme.dart';
+import 'accounts.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -159,6 +160,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+        ],
+        if (Platform.isAndroid) ...[
+          const SizedBox(height: 10),
+          _title('Accounts (Instagram / Facebook / X)'),
+          const AccountsCard(),
         ],
         const SizedBox(height: 10),
         _title('Files kahan save hoti hain'),
