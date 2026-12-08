@@ -6,6 +6,8 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'tor_desktop.dart';
+
 /// App ke andar wala Tor (Android). Orbot ki zaroorat nahi.
 class Tor extends ChangeNotifier {
   Tor._() {
@@ -16,6 +18,7 @@ class Tor extends ChangeNotifier {
     }
   }
   static final Tor I = Tor._();
+  late final DesktopTor _pc = DesktopTor(_apply);
   static const _ch = MethodChannel('nexgrab/tor');
 
   String state = 'off'; // off, starting, on, error
@@ -23,7 +26,7 @@ class Tor extends ChangeNotifier {
   int socksPort = 9150;
   bool webProxy = false;
 
-  bool get supported => Platform.isAndroid;
+  bool get supported => Platform.isAndroid || Platform.isWindows;
   /// Tor ka HTTP tunnel (CONNECT) - site ka naam Tor khud dhoondta hai (Pakistan ka DNS block nahi lagta)
   int httpPort = 8218;
   /// socks5h = website ka naam bhi Tor ke andar resolve ho (warna mulk ka DNS ghalat IP deta hai -> 403/404)
@@ -53,6 +56,7 @@ class Tor extends ChangeNotifier {
 
   Future<void> start() async {
     if (!supported) return;
+    if (Platform.isWindows) return _pc.start();
     try {
       _apply(await _ch.invokeMethod('start'));
     } catch (_) {
@@ -63,6 +67,7 @@ class Tor extends ChangeNotifier {
 
   Future<void> stop() async {
     if (!supported) return;
+    if (Platform.isWindows) return _pc.stop();
     try {
       if (webProxy) await setWebProxy(false);
       _apply(await _ch.invokeMethod('stop'));
@@ -85,7 +90,7 @@ class Tor extends ChangeNotifier {
 
   /// Browser (WebView) ki saari traffic Tor se.
   Future<bool> setWebProxy(bool on) async {
-    if (!supported) return false;
+    if (!Platform.isAndroid) return false; // PC par apna Chrome hai
     try {
       final ok = await _ch.invokeMethod<bool>('webProxy', {'on': on}) ?? false;
       webProxy = on && ok;

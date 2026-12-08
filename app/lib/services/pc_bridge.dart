@@ -85,6 +85,19 @@ class PcBridge {
           final u = (j['url'] ?? '').toString();
           if (u.startsWith('http')) onGrab?.call(u);
           return send(200, {'ok': true});
+        case '/file':
+          // Chrome ka apna download: NexGrab pakar leta hai (cookies + referer ke saath, hisson mein)
+          final fu = (j['url'] ?? '').toString();
+          if (!fu.startsWith('http')) return send(400, {'error': 'Link sahi nahi'});
+          Downloads.extraHeaders[fu] = {
+            if ((j['cookie'] ?? '').toString().isNotEmpty) 'Cookie': j['cookie'].toString(),
+            if ((j['referrer'] ?? '').toString().startsWith('http')) 'Referer': j['referrer'].toString(),
+            'User-Agent': (j['ua'] ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36').toString(),
+          };
+          final fi = Api.directInfo(fu, name: (j['name'] ?? '').toString().split(RegExp(r'[\\/]')).last);
+          final fitem = Downloads.I.start(fi, fi.qualities.first);
+          onDownload?.call(fitem);
+          return send(200, {'ok': true, 'id': fitem.id});
         case '/info':
           final url = (j['url'] ?? '').toString();
           if (!url.startsWith('http')) return send(400, {'error': 'Link sahi nahi'});

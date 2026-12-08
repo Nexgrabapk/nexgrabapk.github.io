@@ -109,6 +109,16 @@ jobs:
           unzip -q ff.zip -d ff
           cp ff/*/bin/* $T/
           ls -la $T
+      - name: Tor (PC par band sites ke liye) + bridges
+        run: |
+          D=build/windows/x64/runner/Release/tor
+          mkdir -p $D
+          V=$(curl -fsSL https://dist.torproject.org/torbrowser/ | grep -oE 'href="[0-9]+\.[0-9]+(\.[0-9]+)?/"' | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | sort -V | tail -1)
+          echo "Tor Browser $V"
+          curl -fsSL -o tor.tgz "https://dist.torproject.org/torbrowser/$V/tor-expert-bundle-windows-x86_64-$V.tar.gz"
+          tar -xzf tor.tgz -C $D
+          ls -R $D | head -40
+          test -f $D/tor/tor.exe
       - name: Installer
         run: |
           choco install innosetup -y --no-progress

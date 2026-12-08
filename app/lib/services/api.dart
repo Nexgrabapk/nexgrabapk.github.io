@@ -84,7 +84,7 @@ class Api {
       (Uri.tryParse(url)?.host.toLowerCase() ?? '').endsWith('.onion');
 
   /// Android par app ka apna Tor hai; PC par .onion server ke Tor se.
-  static bool get hasOwnTor => Platform.isAndroid;
+  static bool get hasOwnTor => Platform.isAndroid || Platform.isWindows;
 
   /// Pakistan mein khuli login wali sites: Tor par ye captcha / login maangti hain, is liye seedha net
   static bool noTor(String url) {

@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:convert';
 import 'dart:io';
 
@@ -21,7 +22,7 @@ class DownloadItem {
   String title;
   String thumbnail;
   final String platform;
-  final String quality;
+  String quality;
   DlStatus status;
   int received;
   int total;
@@ -57,6 +58,8 @@ class DownloadItem {
   /// Kitne hisson (connections) mein ek saath aa rahi hai, aur speed (bytes/second)
   int parts = 1;
   int speed = 0;
+  /// YouTube ki apni stream par shift ho chuka (dobara na ho)
+  bool ytAlt = false;
   int _sr = 0;
   DateTime? _st;
   /// Net tootne par khud dobara koshish (max 3, Tor par 6)
@@ -107,6 +110,8 @@ class DownloadItem {
 }
 
 class Downloads extends ChangeNotifier {
+  /// Browser se aaye link ke cookies / referer (IDM jaisa)
+  static final Map<String, Map<String, String>> extraHeaders = {};
   Downloads._();
   static final Downloads I = Downloads._();
 
@@ -360,6 +365,7 @@ class Downloads extends ChangeNotifier {
       final dio = _dioFor(url);
       final pg = Uri.tryParse(item.url);
       final hdr = <String, String>{
+        ...?extraHeaders[url],
         if (local) 'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
         if (local && pg != null && pg.hasScheme) 'Referer': '${pg.scheme}://${pg.host}/',
       };
@@ -445,13 +451,13 @@ class Downloads extends ChangeNotifier {
           DioExceptionType.unknown,
         ];
         if (netTypes.contains(e.type) && !_netError(item.error)) item.error = 'Net ka rabta toot gaya: ${item.error}';
-        if (!_torFallback(item)) _autoRetry(item);
+        _fallback(item);
       }
     } catch (e) {
       if (item.status != DlStatus.cancelled) {
         item.status = DlStatus.failed;
         item.error = e.toString().replaceFirst('Exception: ', '');
-        if (!_torFallback(item)) _autoRetry(item);
+        _fallback(item);
       }
     }
     item.token = null;
@@ -464,6 +470,47 @@ class Downloads extends ChangeNotifier {
     return const ['rabta', 'timed out', 'timeout', 'connection', 'reset', 'network', 'socket', 'unable to download',
         'errno', 'host lookup', 'failed host', 'broken pipe', 'software caused']
         .any(l.contains);
+  }
+
+  void _fallback(DownloadItem item) {
+    if (_torFallback(item)) return;
+    _ytFallback(item).then((done) {
+      if (!done) _autoRetry(item);
+    });
+  }
+
+  /// YouTube ne phone ke yt-dlp se login / "bot nahi ho" maanga -> YouTube ki apni stream (login nahi chahiye)
+  Future<bool> _ytFallback(DownloadItem item) async {
+    if (item.platform != 'YouTube' || !item.qid.startsWith('ytdlp') || item.ytAlt) return false;
+    if (!RegExp(r'login|sign in|bot|cookies', caseSensitive: false).hasMatch(item.error)) return false;
+    item.ytAlt = true;
+    try {
+      final info = await LocalExtract.tryInfo(item.url);
+      if (info == null) return false;
+      final direct = info.qualities.where((q) => q.id.startsWith(LocalExtract.directPrefix)).toList();
+      Quality? pick;
+      if (item.qid.endsWith(':audio')) {
+        pick = direct.where((q) => q.label.startsWith('Audio')).firstOrNull;
+      } else {
+        final want = int.tryParse(item.qid.split(':').last) ?? 9999;
+        final vids = direct.where((q) => !q.label.startsWith('Audio')).toList();
+        int h(Quality q) => int.tryParse(q.label.split('p').first) ?? 0;
+        vids.sort((a, b) => h(b).compareTo(h(a)));
+        pick = vids.where((q) => h(q) <= want).firstOrNull ?? vids.lastOrNull;
+      }
+      if (pick == null) return false;
+      item.qid = pick.id;
+      item.quality = '${pick.label.replaceAll(' (phone)', '')} (YouTube)';
+      item.status = DlStatus.queued;
+      item.error = '';
+      item.received = item.total = 0;
+      item.pct = null;
+      Future.delayed(const Duration(milliseconds: 500), _pump);
+      _changed();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Tor par seedhi file link na chale to yt-dlp (Tor) se usi quality mein dobara
@@ -487,7 +534,7 @@ class Downloads extends ChangeNotifier {
   /// Net toota ho to 5 second baad khud dobara (jahan ruka tha wahin se)
   bool _autoRetry(DownloadItem item) {
     final tor = item.qid.startsWith('ytdlp-tor:');
-    final max = tor ? 6 : 3;
+    final max = tor ? 10 : 3;
     // Tor par 403 = us exit IP ko site ne roka; naye raaste se dobara
     final blocked = tor && RegExp(r'HTTP Error 4(03|04|10|29|51)|Forbidden|legal reasons|File nahi bani|fragment|timed out', caseSensitive: false).hasMatch(item.error);
     if (item.status == DlStatus.cancelled || item.tries >= max || !(_netError(item.error) || blocked)) return false;
@@ -583,7 +630,7 @@ class Downloads extends ChangeNotifier {
     }
     if (total < 2 * 1024 * 1024) return false; // chhoti file: seedha
 
-    final n = Settings.connections;
+    final n = Tor.I.isOn ? min(4, Settings.connections) : Settings.connections;
     item.parts = n;
     final size = (total / n).ceil();
     final got = List<int>.filled(n, 0);

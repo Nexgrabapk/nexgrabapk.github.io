@@ -1,3 +1,4 @@
+import mimetypes
 """
 NexGrab API  (Hugging Face Space: WSNex/nexgrab-api)
 -----------------------------------------------------
@@ -287,7 +288,8 @@ def download(url: str = Query(..., min_length=8), q: str = "best"):
     }
     return FileResponse(
         path,
-        media_type="audio/mpeg" if ext == ".mp3" else "application/octet-stream",
+        # Sahi qisam (video/mp4 waghera) - taake phone ki gallery / WhatsApp mein nazar aaye
+        media_type=(mimetypes.guess_type(name)[0] or "application/octet-stream"),
         headers=headers,
         background=BackgroundTask(shutil.rmtree, tmp, True),
     )

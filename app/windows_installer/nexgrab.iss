@@ -40,4 +40,5 @@ Filename: "{app}\nexgrab.exe"; Description: "NexGrab abhi kholo"; Flags: nowait 
 
 [UninstallRun]
 Filename: "taskkill"; Parameters: "/F /T /IM nexgrab.exe"; Flags: runhidden; RunOnceId: "KillNexGrab"
+Filename: "taskkill"; Parameters: "/F /IM tor.exe"; Flags: runhidden; RunOnceId: "KillTor"
 Filename: "reg"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v NexGrab /f"; Flags: runhidden; RunOnceId: "NoAutostart"

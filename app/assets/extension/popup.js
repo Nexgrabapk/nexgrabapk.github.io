@@ -8,3 +8,7 @@ document.getElementById('go').onclick = () => {
   const v = u.value.trim(); if (!v) return u.focus();
   chrome.runtime.sendMessage({ type: 'grab', url: v }, () => window.close());
 };
+
+const ck = document.getElementById('catch');
+chrome.storage.local.get('catch', (s) => { ck.checked = s.catch !== false; });
+ck.onchange = () => chrome.storage.local.set({ catch: ck.checked });

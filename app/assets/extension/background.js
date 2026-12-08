@@ -47,3 +47,20 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   })();
   return true;
 });
+
+// IDM jaisa: Chrome ka har file download NexGrab PC app pakar leta hai (app chalu ho to)
+const SKIP = /\.(crx|xpi)$/i;
+chrome.downloads.onCreated.addListener(async (d) => {
+  try {
+    const st = await chrome.storage.local.get('catch');
+    if (st.catch === false) return;
+    const u = d.finalUrl || d.url || '';
+    if (!/^https?:/.test(u) || SKIP.test(u) || u.startsWith('http://127.0.0.1')) return;
+    if (!(await appUp())) return; // app band: Chrome khud download kare
+    await chrome.downloads.cancel(d.id).catch(() => {});
+    chrome.downloads.erase({ id: d.id }).catch(() => {});
+    let cookie = '';
+    try { cookie = (await chrome.cookies.getAll({ url: u })).map((c) => c.name + '=' + c.value).join('; '); } catch (e) {}
+    await call('/file', { url: u, name: d.filename || '', referrer: d.referrer || '', cookie, ua: navigator.userAgent });
+  } catch (e) {}
+});

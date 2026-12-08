@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import '../services/downloads.dart';
 import '../services/pc_bridge.dart';
 import '../services/settings.dart';
+import '../services/tor.dart';
 import '../services/ytdlp_desktop.dart';
 import '../theme.dart';
 
@@ -158,6 +159,7 @@ class PcShell with WindowListener, TrayListener {
         goTab.value = 2;
         showMain();
       case 'exit':
+        Tor.I.stop();
         trayManager.destroy();
         windowManager.setPreventClose(false).then((_) => windowManager.destroy()).then((_) => exit(0));
     }
