@@ -30,6 +30,8 @@ class Tor extends ChangeNotifier {
   String get proxyUrl => 'socks5h://127.0.0.1:$socksPort';
   /// Har download ka apna Tor raasta (IP poore download mein same rahe). Naya key = naya IP.
   String proxyFor(String key) => 'socks5h://nx${key.hashCode.abs()}:x@127.0.0.1:$socksPort';
+  /// direct / snowflake / meek / obfs4
+  String mode = 'direct';
   bool get isOn => state == 'on';
   bool get isStarting => state == 'starting';
 
@@ -42,6 +44,7 @@ class Tor extends ChangeNotifier {
     if (was == 'on' && state != 'on' && webProxy) setWebProxy(false);
     progress = (a['progress'] is int) ? a['progress'] as int : progress;
     if (a['socks'] is int) socksPort = a['socks'] as int;
+    if (a['mode'] is String) mode = a['mode'] as String;
     notifyListeners();
   }
 
@@ -64,7 +67,7 @@ class Tor extends ChangeNotifier {
   }
 
   /// Tor ready hone tak intezar (max [timeout]).
-  Future<bool> ensure({Duration timeout = const Duration(minutes: 3)}) async {
+  Future<bool> ensure({Duration timeout = const Duration(minutes: 5)}) async {
     if (!supported) return false;
     if (isOn) return true;
     if (!isStarting) await start();

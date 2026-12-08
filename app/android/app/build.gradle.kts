@@ -28,6 +28,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            pickFirsts += setOf("**/libc++_shared.so")
             // Sirf asli phones (32 + 64 bit) - emulator wali files nikaal do, APK chhoti rahe
             excludes += listOf("lib/x86/**", "lib/x86_64/**")
         }
@@ -75,6 +76,8 @@ dependencies {
     // Built-in Tor (Guardian Project) - Orbot ki zaroorat nahi
     implementation("info.guardianproject:tor-android:0.4.8.+")
     implementation("info.guardianproject:jtorctl:0.4.+")
+    // Tor bridges (Snowflake / Meek / obfs4) - jahan Tor band ho
+    implementation("com.netzarchitekten:IPtProxy:5.9.0")
     // Browser ke liye Tor proxy
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.core:core-ktx:1.13.1")

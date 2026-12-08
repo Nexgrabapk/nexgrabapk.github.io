@@ -128,7 +128,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: const Text('Tor chalu'),
                     subtitle: Text(switch (Tor.I.state) {
                       'on' => 'Connected ✓',
-                      'starting' => 'Connect ho raha hai... ${Tor.I.progress}%',
+                      'starting' => 'Connect ho raha hai... ${Tor.I.progress}%'
+                          '${Tor.I.mode == 'direct' ? '' : ' (${Tor.I.mode[0].toUpperCase()}${Tor.I.mode.substring(1)} bridge)'}',
                       'error' => 'Connect nahi hua, dobara try karein',
                       _ => 'Band',
                     }),
