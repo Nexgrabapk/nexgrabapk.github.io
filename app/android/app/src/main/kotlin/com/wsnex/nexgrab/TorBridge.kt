@@ -48,10 +48,14 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
     @Volatile private var mode = "direct"
     @Volatile private var gen = 0          // har nayi koshish ka number (purani watch band ho)
     private var tried = mutableListOf<String>()
+    /** Har raaste ka nateeja (user ko dikhane ke liye) */
+    private val log = mutableListOf<String>()
+    private fun label(m: String) = when (m) { "direct" -> "Seedha"; "snowflake" -> "Snowflake"; "meek" -> "Meek"; else -> "obfs4" }
 
     fun start() {
         if (conn != null || state == "starting") { emit(); return }
         tried = mutableListOf()
+        log.clear()
         val last = prefs.getString("mode", "direct") ?: "direct"
         launch(if (last in ORDER) last else "direct")
     }
@@ -69,7 +73,11 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
                 if (m != "direct") {
                     val method = when (m) { "meek" -> "meek_lite"; "obfs4" -> "obfs4"; else -> "snowflake" }
                     val c = startTransport(method)
-                    if (c == null) { if (myGen == gen) next(); return@Thread }
+                    if (c == null) {
+                        log.add("${label(m)}: bridge shuru nahi hua${if (ptErr.isNotEmpty()) " ($ptErr)" else ""}")
+                        if (myGen == gen) main.post { next() }
+                        return@Thread
+                    }
                     pt = c; ptMethod = method
                     rc.append("UseBridges 1\nClientTransportPlugin $method socks5 127.0.0.1:${c.port(method)}\n")
                     BRIDGES[m]!!.forEach { rc.append("Bridge ").append(it).append('\n') }
@@ -85,7 +93,10 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
         }.start()
     }
 
+    @Volatile private var ptErr = ""
+
     private fun startTransport(method: String): IPtProxy.Controller? {
+        ptErr = ""
         val dirs = listOf(File(ctx.filesDir, "pt"), File(ctx.cacheDir, "pt-" + System.currentTimeMillis()))
         for ((i, dir) in dirs.withIndex()) {
             try {
@@ -98,6 +109,7 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
                 if (c.port(method) <= 0L) { try { c.stop(method) } catch (_: Throwable) {}; continue }
                 return c
             } catch (e: Throwable) {
+                ptErr = (e.message ?: e.toString()).take(80)
                 CrashLog.write(ctx, "Tor bridge $method", e)
             }
         }
@@ -112,6 +124,7 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
                     watch(myGen)
                 } catch (e: Throwable) {
                     CrashLog.write(ctx, "Tor connect", e)
+                    log.add("${label(mode)}: Tor service nahi chali")
                     if (myGen == gen) next()
                 }
             }
@@ -134,7 +147,8 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
         Thread {
             val t0 = System.currentTimeMillis()
             var best = 0; var bestAt = t0
-            val limit = if (mode == "direct") 50_000L else 150_000L
+            val limit = if (mode == "direct") 50_000L else 240_000L
+            val stall = if (mode == "direct") 25_000L else 75_000L
             while (myGen == gen && conn != null) {
                 try {
                     val s = service?.torControlConnection?.getInfo("status/bootstrap-phase") ?: ""
@@ -147,8 +161,11 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
                 } catch (_: Throwable) {}
                 val now = System.currentTimeMillis()
                 // aage nahi barh raha (atka hua) -> agla tareeqa
-                if (now - t0 > limit && now - bestAt > 25_000L) { main.post { if (myGen == gen) next() }; return@Thread }
-                if (now - t0 > 300_000L) { main.post { if (myGen == gen) next() }; return@Thread }
+                if ((now - t0 > limit && now - bestAt > stall) || now - t0 > 420_000L) {
+                    log.add("${label(mode)}: $best% par ruka")
+                    main.post { if (myGen == gen) next() }
+                    return@Thread
+                }
                 try { Thread.sleep(700) } catch (_: Throwable) {}
             }
         }.start()
@@ -178,7 +195,8 @@ class TorBridge(private val ctx: Context, private val channel: MethodChannel) {
     }
 
     fun status(): Map<String, Any> =
-        mapOf("state" to state, "progress" to progress, "socks" to SOCKS, "http" to HTTP, "mode" to mode)
+        mapOf("state" to state, "progress" to progress, "socks" to SOCKS, "http" to HTTP, "mode" to mode,
+            "log" to log.joinToString("\n"))
 
     private fun emit() {
         val s = status()

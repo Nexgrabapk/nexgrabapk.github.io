@@ -130,9 +130,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'on' => 'Connected ✓',
                       'starting' => 'Connect ho raha hai... ${Tor.I.progress}%'
                           '${Tor.I.mode == 'direct' ? '' : ' (${Tor.I.mode[0].toUpperCase()}${Tor.I.mode.substring(1)} bridge)'}',
-                      'error' => 'Connect nahi hua, dobara try karein',
+                      'error' => 'Connect nahi hua (is network par Tor band hai). WiFi par try karein.',
                       _ => 'Band',
-                    }),
+                    }
+                        + (Tor.I.log.isNotEmpty && !Tor.I.isOn ? '\n${Tor.I.log}' : '')
+                        + (Tor.I.isStarting && Tor.I.mode != 'direct' ? '\nBridge par 2-4 minute lag sakte hain' : '')),
                     value: Tor.I.isOn || Tor.I.isStarting,
                     onChanged: (v) => v ? Tor.I.start() : Tor.I.stop(),
                   ),

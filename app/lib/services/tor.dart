@@ -32,6 +32,8 @@ class Tor extends ChangeNotifier {
   String proxyFor(String key) => 'socks5h://nx${key.hashCode.abs()}:x@127.0.0.1:$socksPort';
   /// direct / snowflake / meek / obfs4
   String mode = 'direct';
+  /// Har raaste ka nateeja (kahan atka)
+  String log = '';
   bool get isOn => state == 'on';
   bool get isStarting => state == 'starting';
 
@@ -45,6 +47,7 @@ class Tor extends ChangeNotifier {
     progress = (a['progress'] is int) ? a['progress'] as int : progress;
     if (a['socks'] is int) socksPort = a['socks'] as int;
     if (a['mode'] is String) mode = a['mode'] as String;
+    if (a['log'] is String) log = a['log'] as String;
     notifyListeners();
   }
 
