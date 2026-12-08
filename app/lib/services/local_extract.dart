@@ -106,10 +106,20 @@ class LocalExtract {
 
   /// Instagram (public reels/posts) login ke baghair - yt-dlp fail ho to.
   static Future<VideoInfo?> instagram(String url, {Dio? via}) async {
-    final code = RegExp(r'/(?:p|reel|reels|tv)/([^/?#]+)').firstMatch(url)?.group(1);
-    if (code == null) return null;
     final dio = via ??
         Dio(BaseOptions(connectTimeout: const Duration(seconds: 25), receiveTimeout: const Duration(seconds: 40)));
+    // Share wale links (instagram.com/share/...) pehle asli reel link par le jate hain
+    if (url.contains('/share/')) {
+      try {
+        final r = await dio.get<String>(url,
+            options: Options(responseType: ResponseType.plain, followRedirects: true, headers: {
+              'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+            }));
+        url = r.realUri.toString();
+      } catch (_) {}
+    }
+    final code = RegExp(r'/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)').firstMatch(url)?.group(1);
+    if (code == null) return null;
     const ua = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36';
     final qs = <Quality>[];
     var title = '', user = '', thumb = '';
@@ -176,7 +186,8 @@ class LocalExtract {
     final cookie = await Bg.cookies('https://www.instagram.com/');
     final csrf = RegExp(r'csrftoken=([^;]+)').firstMatch(cookie)?.group(1) ?? '';
 
-    // 1) Agar app ke Browser mein Instagram login hai: mobile API (private/follow wali bhi)
+    // 1) Account connected ho to: wahi web API jo instagram.com browser mein khud chalata hai
+    //    (usi browser pehchaan se jis se login hua - account par koi shak nahi padta)
     if (cookie.contains('sessionid=')) {
       try {
         const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -184,13 +195,20 @@ class LocalExtract {
         for (final ch in code.substring(0, min(code.length, 11)).split('')) {
           id = id * BigInt.from(64) + BigInt.from(abc.indexOf(ch));
         }
-        final r = await dio.get('https://i.instagram.com/api/v1/media/$id/info/',
+        final r = await dio.get('https://www.instagram.com/api/v1/media/$id/info/',
             options: Options(headers: {
-              'User-Agent': 'Instagram 337.0.0.35.102 Android (33/13; 420dpi; 1080x2340; samsung; SM-S918B; dm3q; qcom; en_US; 609794297)',
-              'X-IG-App-ID': '567067343352427',
+              'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+              'X-IG-App-ID': '1217981644879628',
+              'X-CSRFToken': csrf,
+              'X-Requested-With': 'XMLHttpRequest',
+              'X-ASBD-ID': '129477',
+              'Referer': 'https://www.instagram.com/reel/$code/',
+              'Origin': 'https://www.instagram.com',
               'Cookie': cookie,
             }));
-        final items = (r.data is Map) ? (r.data as Map)['items'] : null;
+        var body = r.data;
+        if (body is String) body = jsonDecode(body);
+        final items = (body is Map) ? body['items'] : null;
         if (items is List && items.isNotEmpty) readItem(items.first);
       } catch (_) {}
     }

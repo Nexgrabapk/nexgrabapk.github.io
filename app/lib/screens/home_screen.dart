@@ -150,7 +150,7 @@ class HomeScreenState extends State<HomeScreen> {
               if (_error.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(_error, style: const TextStyle(color: NX.red, fontSize: 13)),
-                if (Platform.isAndroid && Accounts.forUrl(_ctrl.text) != null && _error.toLowerCase().contains('login'))
+                if (Platform.isAndroid && Accounts.forUrl(_ctrl.text) != null && _error.toLowerCase().contains('login') && !_error.contains('connected hai'))
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(

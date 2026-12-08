@@ -51,6 +51,8 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
     /** App ke Browser mein login ho to wohi cookies yt-dlp ko (Instagram, FB waghera). */
     private fun cookieFile(url: String): File? = try {
         val host = android.net.Uri.parse(url).host ?: ""
+        // Instagram: account ki hifazat - login wala kaam sirf app ka apna browser-jaisa raasta karta hai
+        if (host.contains("instagram.com")) return null
         val raw = android.webkit.CookieManager.getInstance().getCookie(url) ?: ""
         if (host.isEmpty() || raw.isBlank()) null else {
             val dom = "." + host.removePrefix("www.").removePrefix("m.")

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import '../config.dart';
+import 'bg.dart';
 import 'local_extract.dart';
 import 'settings.dart';
 import 'tor.dart';
@@ -217,6 +218,11 @@ class Api {
       );
     } catch (e) {
       // Server band ho to phone wale yt-dlp ka asal error dikhao
+      if (ytErr != null && LocalExtract.isInstagram(url) && ytErr.toLowerCase().contains('login') &&
+          (await Bg.cookies('https://www.instagram.com/')).contains('sessionid=')) {
+        throw ApiException('Account connected hai, lekin Instagram ne ye post nahi di. Shayad account private hai '
+            '(jise aap follow nahi karte) ya post hata di gayi. Dobara login karne ki zaroorat nahi.');
+      }
       if (ytErr != null) throw ApiException(ytErr);
       throw ApiException(_err(e));
     }
