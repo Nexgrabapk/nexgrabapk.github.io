@@ -1,0 +1,130 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../config.dart';
+import 'api.dart';
+import 'downloads.dart';
+
+/// PC app ke andar chhota sa local server (sirf 127.0.0.1) - browser extension isi se baat karti hai.
+/// IDM ki tarah: extension video ka link bhejti hai, app qualities batati hai, user chunta hai, download app mein.
+class PcBridge {
+  PcBridge._();
+  static const port = 47811;
+  static HttpServer? _srv;
+  static final Map<String, VideoInfo> _infos = {};
+
+  /// App ki window dikhao (tray se / doosri dafa app kholne par)
+  static void Function()? onShow;
+
+  /// Right-click / popup se link: app khol kar Grab par link daalo
+  static void Function(String url)? onGrab;
+
+  /// Extension se naya download shuru hua -> chhoti download bar dikhao
+  static void Function(DownloadItem item)? onDownload;
+
+  /// true = server chal gaya. false = port pehle se kisi aur NexGrab ke paas (app pehle se khuli hai)
+  static Future<bool> start() async {
+    if (_srv != null) return true;
+    try {
+      _srv = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+    } catch (_) {
+      return false;
+    }
+    _srv!.listen(_handle, onError: (_) {});
+    return true;
+  }
+
+  /// Pehle se khuli app ko kaho ke window dikhaye
+  static Future<bool> pokeRunning() async {
+    try {
+      final c = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+      final r = await (await c.post('127.0.0.1', port, '/show')
+            ..headers.set('X-NexGrab', '1'))
+          .close();
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _allowed(HttpRequest r) {
+    final o = r.headers.value('origin') ?? '';
+    // Sirf browser extension (ya app khud). Koi website app ko control na kar sake.
+    final okOrigin = o.isEmpty || o.startsWith('chrome-extension://') || o.startsWith('moz-extension://') ||
+        o.startsWith('extension://');
+    return okOrigin && r.headers.value('x-nexgrab') == '1';
+  }
+
+  static Future<void> _handle(HttpRequest r) async {
+    final res = r.response;
+    final o = r.headers.value('origin') ?? '';
+    if (o.isNotEmpty && (o.startsWith('chrome-extension://') || o.startsWith('moz-extension://') || o.startsWith('extension://'))) {
+      res.headers.set('Access-Control-Allow-Origin', o);
+      res.headers.set('Access-Control-Allow-Headers', 'Content-Type, X-NexGrab');
+      res.headers.set('Access-Control-Allow-Methods', 'GET, POST');
+    }
+    Future<void> send(int code, Object body) async {
+      res.statusCode = code;
+      res.headers.contentType = ContentType.json;
+      res.write(jsonEncode(body));
+      await res.close();
+    }
+
+    try {
+      if (r.method == 'OPTIONS') return send(204, {});
+      if (r.uri.path == '/ping') return send(200, {'ok': true, 'app': 'NexGrab', 'version': AppConfig.appVersion});
+      if (!_allowed(r)) return send(403, {'error': 'forbidden'});
+      final body = r.method == 'POST' ? await utf8.decoder.bind(r).join() : '';
+      final j = body.isEmpty ? <String, dynamic>{} : (jsonDecode(body) as Map).cast<String, dynamic>();
+
+      switch (r.uri.path) {
+        case '/show':
+          onShow?.call();
+          return send(200, {'ok': true});
+        case '/grab':
+          final u = (j['url'] ?? '').toString();
+          if (u.startsWith('http')) onGrab?.call(u);
+          return send(200, {'ok': true});
+        case '/info':
+          final url = (j['url'] ?? '').toString();
+          if (!url.startsWith('http')) return send(400, {'error': 'Link sahi nahi'});
+          VideoInfo info;
+          try {
+            info = await Api.fetchInfo(url);
+          } catch (e) {
+            // Page se nahi nikli magar video ka seedha link (mp4) mila ho to wohi
+            final src = (j['src'] ?? '').toString();
+            if (src.startsWith('http')) {
+              info = Api.directInfo(src, name: (j['title'] ?? '').toString());
+            } else {
+              return send(422, {'error': e.toString().replaceFirst('Exception: ', '').replaceFirst('ApiException: ', '')});
+            }
+          }
+          final token = DateTime.now().microsecondsSinceEpoch.toString();
+          _infos[token] = info;
+          if (_infos.length > 50) _infos.remove(_infos.keys.first);
+          return send(200, {
+            'token': token,
+            'title': info.title,
+            'thumbnail': info.thumbnail,
+            'duration': info.duration,
+            'platform': info.platform,
+            'qualities': [for (final q in info.qualities) {'id': q.id, 'label': q.label, 'size': q.size ?? ''}],
+          });
+        case '/download':
+          final info = _infos[(j['token'] ?? '').toString()];
+          if (info == null) return send(404, {'error': 'Dobara try karein'});
+          final q = info.qualities.firstWhere((x) => x.id == j['qid'], orElse: () => info.qualities.first);
+          final item = Downloads.I.start(info, q);
+          onDownload?.call(item);
+          return send(200, {'ok': true, 'id': item.id});
+        default:
+          return send(404, {'error': 'not found'});
+      }
+    } catch (e) {
+      try {
+        await send(500, {'error': '$e'});
+      } catch (_) {}
+    }
+  }
+}

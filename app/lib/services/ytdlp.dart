@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'ytdlp_desktop.dart';
 
 /// Phone ke andar wala yt-dlp (Android). Server ke baghair 1000+ sites.
 class YtDlp {
@@ -22,7 +23,7 @@ class YtDlp {
   }
   static bool _wired = false;
 
-  static bool get supported => Platform.isAndroid;
+  static bool get supported => Platform.isAndroid || Platform.isWindows;
 
   static void _wire() {
     if (_wired) return;
@@ -57,7 +58,9 @@ class YtDlp {
   static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {
     _wire();
     try {
-      final s = await _ch.invokeMethod<String>('info', {'url': url, 'proxy': proxy});
+      final s = Platform.isWindows
+          ? await DesktopYtDlp.info(url, proxy: proxy).catchError((e) => throw PlatformException(code: 'x', message: '$e'.replaceFirst('Exception: ', '')))
+          : await _ch.invokeMethod<String>('info', {'url': url, 'proxy': proxy});
       final j = jsonDecode(s ?? '{}');
       if (j is Map<String, dynamic>) {
         if (j['_type'] == 'playlist' && j['entries'] is List && (j['entries'] as List).isNotEmpty) {
@@ -159,6 +162,21 @@ class YtDlp {
   /// Download: temp file ka path wapas (phir Downloads folder mein move hota hai).
   static Future<String> download(String id, String url, String q,
       {String? proxy, bool h264 = true, int conns = 8, void Function(double p, String stage)? onProgress}) async {
+    if (Platform.isWindows) {
+      try {
+        return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, onLine: (p, line) {
+          if (line == 'convert') {
+            onProgress?.call(1, 'convert');
+            return;
+          }
+          final sz = _parseSize(line);
+          if (sz > 0) sizes[id] = sz;
+          onProgress?.call(p, 'download');
+        });
+      } catch (e) {
+        throw Exception(_nice('$e'.replaceFirst('Exception: ', '')));
+      }
+    }
     _wire();
     if (onProgress != null) _progress[id] = onProgress;
     try {
@@ -174,7 +192,7 @@ class YtDlp {
 
   /// Kisi bhi video file ko H.264 + AAC MP4 (agar pehle se na ho). Naya path wapas.
   static Future<String> ensureH264(String id, String path, {void Function(double p, String stage)? onProgress}) async {
-    if (!supported) return path;
+    if (!Platform.isAndroid) return path; // PC par yt-dlp khud H.264 MP4 chunta hai
     _wire();
     if (onProgress != null) _progress[id] = onProgress;
     try {
@@ -187,6 +205,10 @@ class YtDlp {
   }
 
   static Future<void> cancel(String id) async {
+    if (Platform.isWindows) {
+      DesktopYtDlp.cancel(id);
+      return;
+    }
     try {
       await _ch.invokeMethod('cancel', {'id': id});
     } catch (_) {}

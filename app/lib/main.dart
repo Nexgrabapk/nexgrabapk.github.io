@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'desktop/pc_shell.dart';
 import 'screens/browser_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
@@ -10,9 +13,12 @@ import 'services/settings.dart';
 import 'services/updater.dart';
 import 'theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await Settings.init();
+  if (Platform.isWindows && !await PcShell.I.init(args)) {
+    exit(0); // NexGrab pehle se chal rahi thi - usi ki window khul gayi
+  }
   await Downloads.I.load();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -30,7 +36,12 @@ class NexGrabApp extends StatelessWidget {
       title: 'NexGrab',
       debugShowCheckedModeBanner: false,
       theme: NX.theme(),
-      home: const Shell(),
+      home: Platform.isWindows
+          ? ValueListenableBuilder<bool>(
+              valueListenable: PcShell.I.mini,
+              builder: (c, mini, _) => mini ? const MiniBar() : const Shell(),
+            )
+          : const Shell(),
     );
   }
 }
@@ -48,9 +59,39 @@ class _ShellState extends State<Shell> {
   final _browserKey = GlobalKey<BrowserScreenState>();
   int _tab = 0;
 
+  void _pcTab() {
+    final t = PcShell.I.goTab.value;
+    if (t >= 0 && mounted) setState(() => _tab = t);
+    PcShell.I.goTab.value = -1;
+  }
+
+  void _pcGrab() {
+    final u = PcShell.I.grabLink.value;
+    if (u.isEmpty) return;
+    PcShell.I.grabLink.value = '';
+    _openShared(u);
+  }
+
+  @override
+  void dispose() {
+    if (Platform.isWindows) {
+      PcShell.I.goTab.removeListener(_pcTab);
+      PcShell.I.grabLink.removeListener(_pcGrab);
+    }
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    if (Platform.isWindows) {
+      PcShell.I.goTab.addListener(_pcTab);
+      PcShell.I.grabLink.addListener(_pcGrab);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _pcTab();
+        _pcGrab();
+      });
+    }
     _share.setMethodCallHandler((call) async {
       if (call.method == 'shared' && call.arguments is String) _openShared(call.arguments as String);
     });
@@ -125,7 +166,7 @@ class _ShellState extends State<Shell> {
           index: _tab,
           children: [
             HomeScreen(key: _homeKey, onStarted: () => setState(() => _tab = 2)),
-            BrowserScreen(key: _browserKey, onGrab: _openShared),
+            if (Platform.isWindows) const _PcBrowserInfo() else BrowserScreen(key: _browserKey, onGrab: _openShared),
             const DownloadsScreen(),
             const SettingsScreen(),
           ],
@@ -158,6 +199,34 @@ class _ShellState extends State<Shell> {
           );
         },
       ),
+      ),
+    );
+  }
+}
+
+/// PC par: apna Chrome/Edge + NexGrab extension (IDM jaisa)
+class _PcBrowserInfo extends StatelessWidget {
+  const _PcBrowserInfo();
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.extension_rounded, size: 44, color: NX.cyan),
+            SizedBox(height: 10),
+            Text('PC par apna Chrome / Edge hi browser hai', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            SizedBox(height: 6),
+            Text(
+              'NexGrab extension lagayein (Settings → Browser extension). Phir kisi bhi site par video ke upar '
+              '"⬇ Download" button aayega: resolution chunein, download yahan NexGrab mein shuru.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: NX.muted, fontSize: 13),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -2,16 +2,18 @@
   "manifest_version": 3,
   "name": "NexGrab - Video Downloader",
   "short_name": "NexGrab",
-  "version": "1.0.3",
-  "description": "YouTube, Instagram, TikTok, Facebook aur X par ek click se video download - NexGrab by WSNex.",
+  "version": "2.0.0",
+  "description": "IDM jaisa: chalti video par Download button, resolution chuno, download NexGrab PC app mein. By WSNex.",
   "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "action": { "default_title": "NexGrab", "default_popup": "popup.html", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } },
   "background": { "service_worker": "background.js" },
-  "permissions": ["contextMenus", "activeTab"],
+  "permissions": ["contextMenus"],
+  "host_permissions": ["http://127.0.0.1:47811/*"],
   "content_scripts": [{
-    "matches": ["*://*.youtube.com/*", "*://*.instagram.com/*", "*://*.tiktok.com/*", "*://*.facebook.com/*", "*://*.x.com/*", "*://*.twitter.com/*", "*://*.pinterest.com/*", "*://*.vimeo.com/*", "*://*.dailymotion.com/*"],
+    "matches": ["http://*/*", "https://*/*"],
     "js": ["content.js"],
     "css": ["content.css"],
+    "all_frames": true,
     "run_at": "document_idle"
   }]
 }

@@ -21,6 +21,9 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
+; Chalti NexGrab (tray) ko update se pehle band karo
+CloseApplications=force
+RestartApplications=no
 
 [Tasks]
 Name: "desktopicon"; Description: "Desktop par icon"; GroupDescription: "Shortcuts:"
@@ -34,3 +37,7 @@ Name: "{autodesktop}\NexGrab"; Filename: "{app}\nexgrab.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\nexgrab.exe"; Description: "NexGrab abhi kholo"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "taskkill"; Parameters: "/F /T /IM nexgrab.exe"; Flags: runhidden; RunOnceId: "KillNexGrab"
+Filename: "reg"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v NexGrab /f"; Flags: runhidden; RunOnceId: "NoAutostart"

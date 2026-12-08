@@ -11,6 +11,7 @@ import '../services/settings.dart';
 import '../services/tor.dart';
 import '../services/updater.dart';
 import '../theme.dart';
+import '../desktop/pc_shell.dart';
 import 'accounts.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -188,7 +189,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'YouTube, Instagram, TikTok par "⬇ NexGrab" button. Extension ki files aap ke PC par aa jayengi, phir 4 steps mein browser mein add ho jati hai.',
+                  'IDM jaisa: kisi bhi site par chalti video ke upar "⬇ Download" button. Resolution chunein, download yahan NexGrab mein. '
+                  'Extension ki files aap ke PC par aa jayengi, phir 4 steps mein browser mein add ho jati hai.',
                   style: TextStyle(color: NX.muted, fontSize: 12.5),
                 ),
                 const SizedBox(height: 8),
@@ -209,6 +211,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 TextButton(onPressed: () => _guide(null), child: const Text('Guide dekho')),
               ],
+            ),
+          ),
+        ],
+        if (Platform.isWindows) ...[
+          const SizedBox(height: 10),
+          _title('PC'),
+          NxCard(
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Windows ke saath khud chalu ho'),
+              subtitle: const Text('Tray mein chupi rehti hai, extension ke downloads foran pakarti hai (IDM jaisa)'),
+              value: PcShell.autostart,
+              onChanged: (v) async {
+                await PcShell.setAutostart(v);
+                setState(() {});
+              },
             ),
           ),
         ],

@@ -90,8 +90,20 @@ jobs:
           flutter create --platforms=windows --org com.wsnex --project-name nexgrab .
           cp windows_icon/app_icon.ico windows/runner/resources/app_icon.ico
           sed -i 's/L"nexgrab"/L"NexGrab"/' windows/runner/main.cpp
+          # Window app khud dikhati hai (Windows start par tray mein chhupi chalu ho)
+          sed -i 's/this->Show();/\/\/ shown by window_manager/' windows/runner/flutter_window.cpp
+          grep -n "shown by window_manager" windows/runner/flutter_window.cpp
       - run: flutter pub get
       - run: flutter build windows --release
+      - name: yt-dlp + ffmpeg (PC par video nikaalne ke liye)
+        run: |
+          T=build/windows/x64/runner/Release/tools
+          mkdir -p $T
+          curl -sSL -o $T/yt-dlp.exe https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          curl -sSL -o ff.zip https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
+          unzip -q ff.zip -d ff
+          cp ff/*/bin/* $T/
+          ls -la $T
       - name: Installer
         run: |
           choco install innosetup -y --no-progress
