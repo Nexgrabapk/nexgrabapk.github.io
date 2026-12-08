@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:socks5_proxy/socks_client.dart';
 
 import 'tor_desktop.dart';
 
@@ -50,6 +51,7 @@ class Tor extends ChangeNotifier {
     progress = (a['progress'] is int) ? a['progress'] as int : progress;
     if (a['socks'] is int) socksPort = a['socks'] as int;
     if (a['mode'] is String) mode = a['mode'] as String;
+    if (a['http'] is int) httpPort = a['http'] as int;
     if (a['log'] is String) log = a['log'] as String;
     notifyListeners();
   }
@@ -128,7 +130,12 @@ class Tor extends ChangeNotifier {
     ));
     d.httpClientAdapter = IOHttpClientAdapter(createHttpClient: () {
       final c = HttpClient();
-      c.findProxy = (_) => 'PROXY 127.0.0.1:$httpPort';
+      if (httpPort > 0) {
+        c.findProxy = (_) => 'PROXY 127.0.0.1:$httpPort';
+      } else {
+        // Tor Browser / Orbot ka Tor: sirf SOCKS
+        SocksTCPClient.assignToHttpClient(c, [ProxySettings(InternetAddress.loopbackIPv4, socksPort)]);
+      }
       return c;
     });
     return d;

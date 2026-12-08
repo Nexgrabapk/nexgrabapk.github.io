@@ -10,7 +10,8 @@ class DesktopTor {
   DesktopTor(this.onStatus);
   final void Function(Map<String, Object> s) onStatus;
 
-  static const socks = 9150, http = 8218;
+  static const socks = 9160, http = 8228;
+  int _socks = socks, _http = http;
   static const _order = ['direct', 'snowflake', 'meek', 'obfs4'];
 
   // Tor Browser ke built-in bridges
@@ -39,16 +40,42 @@ class DesktopTor {
   void _emit() => onStatus({
         'state': state,
         'progress': progress,
-        'socks': socks,
-        'http': http,
+        'socks': _socks,
+        'http': _http,
         'mode': mode,
         'log': _log.join('\n'),
       });
+
+  /// Port par asli SOCKS5 (Tor) jawab de raha hai?
+  static Future<bool> _socksAlive(int port) async {
+    try {
+      final s = await Socket.connect(InternetAddress.loopbackIPv4, port, timeout: const Duration(seconds: 1));
+      s.add([5, 1, 0]);
+      final r = await s.first.timeout(const Duration(seconds: 1));
+      s.destroy();
+      return r.length >= 2 && r[0] == 5 && r[1] == 0;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<void> start() async {
     if (state == 'on' || state == 'starting') return _emit();
     _tried.clear();
     _log.clear();
+    // Purani app wala tareeqa: Tor Browser khula ho (9150) ya Orbot/Tor (9050) to wahi Tor
+    for (final p in const [9150, 9050]) {
+      if (await _socksAlive(p)) {
+        _socks = p;
+        _http = 0;
+        mode = p == 9150 ? 'Tor Browser' : 'system Tor';
+        state = 'on';
+        progress = 100;
+        return _emit();
+      }
+    }
+    _socks = socks;
+    _http = http;
     final f = File('${(await getApplicationSupportDirectory()).path}\\tor_mode.txt');
     final last = f.existsSync() ? f.readAsStringSync().trim() : 'direct';
     await _launch(_order.contains(last) ? last : 'direct');
@@ -170,6 +197,8 @@ class DesktopTor {
 
   void stop() {
     _gen++;
+    _socks = socks;
+    _http = http;
     _watch?.cancel();
     _kill();
     state = 'off';
