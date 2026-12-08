@@ -85,6 +85,14 @@ class Api {
   /// Android par app ka apna Tor hai; PC par .onion server ke Tor se.
   static bool get hasOwnTor => Platform.isAndroid;
 
+  /// Pakistan mein khuli login wali sites: Tor par ye captcha / login maangti hain, is liye seedha net
+  static bool noTor(String url) {
+    final h = (Uri.tryParse(url)?.host ?? '').toLowerCase();
+    return const ['instagram.com', 'cdninstagram.com', 'facebook.com', 'fbcdn.net', 'fb.watch', 'threads.net',
+      'youtube.com', 'youtu.be', 'googlevideo.com', 'x.com', 'twitter.com', 'twimg.com', 'tiktok.com', 'tiktokcdn.com']
+        .any((d) => h == d || h.endsWith('.$d'));
+  }
+
   static bool isDirect(String url) {
     if (isOnion(url) && !hasOwnTor) return false;
     final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';
@@ -150,7 +158,7 @@ class Api {
     if (YtDlp.supported) {
       final onion = isOnion(url);
       // Tor on ho to sab Tor se (mulk mein band sites bhi khulti hain)
-      final wantTor = onion || Tor.I.isOn;
+      final wantTor = onion || (Tor.I.isOn && !noTor(url));
       if (!wantTor) {
         try {
           return YtDlp.toInfo(url, await YtDlp.rawInfo(url));

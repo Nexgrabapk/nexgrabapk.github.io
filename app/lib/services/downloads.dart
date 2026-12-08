@@ -339,7 +339,7 @@ class Downloads extends ChangeNotifier {
   }
 
   Dio _dioFor(String url) {
-    final viaTor = Tor.I.supported && (Api.isOnion(url) || Tor.I.isOn);
+    final viaTor = Tor.I.supported && (Api.isOnion(url) || (Tor.I.isOn && !Api.noTor(url)));
     return viaTor ? Tor.I.dio() : _dio;
   }
 

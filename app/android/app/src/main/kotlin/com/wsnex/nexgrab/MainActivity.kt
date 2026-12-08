@@ -157,9 +157,13 @@ class MainActivity : FlutterActivity() {
                 val cfg = try {
                     ProxyConfig.Builder()
                         .addProxyRule("socks5://127.0.0.1:${TorBridge.SOCKS}")
+                        .apply { listOf("*.instagram.com", "instagram.com", "*.cdninstagram.com", "*.facebook.com", "facebook.com",
+                            "*.fbcdn.net", "*.threads.net", "accounts.google.com", "*.gstatic.com").forEach { addBypassRule(it) } }
                         .build()
                 } catch (e: Throwable) {
-                    ProxyConfig.Builder().addProxyRule("http://127.0.0.1:${TorBridge.HTTP}").build()
+                    ProxyConfig.Builder().addProxyRule("http://127.0.0.1:${TorBridge.HTTP}")
+                        .apply { listOf("*.instagram.com", "instagram.com", "*.cdninstagram.com", "*.facebook.com", "facebook.com",
+                            "*.fbcdn.net", "*.threads.net", "accounts.google.com", "*.gstatic.com").forEach { addBypassRule(it) } }.build()
                 }
                 try {
                     ProxyController.getInstance().setProxyOverride(cfg, exec) { result.success(true) }

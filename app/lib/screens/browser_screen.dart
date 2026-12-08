@@ -169,6 +169,9 @@ class BrowserScreenState extends State<BrowserScreen> {
     final c = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(NX.bg)
+      // Asli Chrome jaisa (WebView wala "wv" nahi) - Instagram/Google login rokte nahi
+      ..setUserAgent('Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) '
+          'Chrome/131.0.0.0 Mobile Safari/537.36')
       ..addJavaScriptChannel('NexGrab', onMessageReceived: (m) {
         try {
           final j = jsonDecode(m.message) as Map;
