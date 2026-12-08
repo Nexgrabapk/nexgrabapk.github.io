@@ -55,12 +55,26 @@ class YtDlp {
             .any(l.contains);
   }
 
+  static bool _ytRetry(String url, Object e) =>
+      RegExp(r'youtube\.com|youtu\.be').hasMatch(url) &&
+      RegExp(r'403|forbidden|sign in|bot|login|cookies|po.?token', caseSensitive: false).hasMatch('$e');
+
+  /// YouTube 403 / bot-check: doosre YouTube player clients se ek dafa dobara (purani app wala hal)
   static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {
+    try {
+      return await _rawInfo(url, proxy: proxy);
+    } catch (e) {
+      if (!_ytRetry(url, e)) rethrow;
+      return _rawInfo(url, proxy: proxy, alt: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> _rawInfo(String url, {String? proxy, bool alt = false}) async {
     _wire();
     try {
       final s = Platform.isWindows
-          ? await DesktopYtDlp.info(url, proxy: proxy).catchError((e) => throw PlatformException(code: 'x', message: '$e'.replaceFirst('Exception: ', '')))
-          : await _ch.invokeMethod<String>('info', {'url': url, 'proxy': proxy});
+          ? await DesktopYtDlp.info(url, proxy: proxy, alt: alt).catchError((e) => throw PlatformException(code: 'x', message: '$e'.replaceFirst('Exception: ', '')))
+          : await _ch.invokeMethod<String>('info', {'url': url, 'proxy': proxy, 'alt': alt});
       final j = jsonDecode(s ?? '{}');
       if (j is Map<String, dynamic>) {
         if (j['_type'] == 'playlist' && j['entries'] is List && (j['entries'] as List).isNotEmpty) {
@@ -162,9 +176,19 @@ class YtDlp {
   /// Download: temp file ka path wapas (phir Downloads folder mein move hota hai).
   static Future<String> download(String id, String url, String q,
       {String? proxy, bool h264 = true, int conns = 8, void Function(double p, String stage)? onProgress}) async {
+    try {
+      return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, onProgress: onProgress);
+    } catch (e) {
+      if (!_ytRetry(url, e) || '$e'.contains('Cancel')) rethrow;
+      return _download(id, url, q, proxy: proxy, h264: h264, conns: conns, onProgress: onProgress, alt: true);
+    }
+  }
+
+  static Future<String> _download(String id, String url, String q,
+      {String? proxy, bool h264 = true, int conns = 8, void Function(double p, String stage)? onProgress, bool alt = false}) async {
     if (Platform.isWindows) {
       try {
-        return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, onLine: (p, line) {
+        return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, alt: alt, onLine: (p, line) {
           if (line == 'convert') {
             onProgress?.call(1, 'convert');
             return;
@@ -180,7 +204,7 @@ class YtDlp {
     _wire();
     if (onProgress != null) _progress[id] = onProgress;
     try {
-      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns});
+      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt});
       if (p == null) throw Exception('File nahi bani');
       return p;
     } on PlatformException catch (e) {

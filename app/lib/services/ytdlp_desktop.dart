@@ -98,7 +98,8 @@ class DesktopYtDlp {
     return (await out, await err);
   }
 
-  static List<String> _base(String? proxy) => [
+  static List<String> _base(String? proxy, {bool alt = false}) => [
+        if (alt) ...['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari'],
         '--no-playlist',
         '--no-warnings',
         '--no-check-certificates',
@@ -110,9 +111,9 @@ class DesktopYtDlp {
         '--add-header', 'Accept-Language:en-US,en;q=0.9',
       ];
 
-  static Future<String> info(String url, {String? proxy}) async {
+  static Future<String> info(String url, {String? proxy, bool alt = false}) async {
     await binDir();
-    final (out, err) = await _run([..._base(proxy), '-J', url]);
+    final (out, err) = await _run([..._base(proxy, alt: alt), '-J', url]);
     final s = out.trim();
     if (s.startsWith('{')) return s;
     final e = err.split('\n').where((l) => l.contains('ERROR')).join(' ').replaceAll('ERROR: ', '').trim();
@@ -121,12 +122,12 @@ class DesktopYtDlp {
 
   /// Download; file ka path wapas. onLine: yt-dlp ki har progress line.
   static Future<String> download(String id, String url, String q,
-      {String? proxy, int conns = 8, void Function(double p, String line)? onLine}) async {
+      {String? proxy, int conns = 8, bool alt = false, void Function(double p, String line)? onLine}) async {
     await binDir();
     final dir = Directory('${(await getTemporaryDirectory()).path}\\nexgrab\\$id');
     await dir.create(recursive: true);
     final args = [
-      ..._base(proxy),
+      ..._base(proxy, alt: alt),
       '-o', '${dir.path}\\%(title).80B.%(ext)s',
       '--restrict-filenames',
       '--no-mtime',

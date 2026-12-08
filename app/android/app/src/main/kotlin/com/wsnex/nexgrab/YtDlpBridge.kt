@@ -65,7 +65,10 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         }
     } catch (_: Throwable) { null }
 
-    private fun base(r: YoutubeDLRequest, proxy: String?, url: String = "") {
+    private fun base(r: YoutubeDLRequest, proxy: String?, url: String = "", alt: Boolean = false) {
+        // YouTube 403 / "bot nahi ho" par doosre player clients (purani app wala hal)
+        if (alt && Regex("youtube\\.com|youtu\\.be").containsMatchIn(url))
+            r.addOption("--extractor-args", "youtube:player_client=android_vr,tv,web_safari")
         if (url.isNotEmpty()) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
         r.addOption("--no-playlist")
         r.addOption("--no-warnings")
@@ -163,7 +166,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                 try {
                     ensure()
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
-                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!)
+                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true)
                     r.addOption("-J")
                     val resp = YoutubeDL.getInstance().execute(r)
                     main.post { result.success(resp.out) }
@@ -180,7 +183,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     // Purani adhoori file rehne do - yt-dlp wahin se aage chalata hai (resume)
                     val dir = File(ctx.cacheDir, "ytdlp/$id").apply { mkdirs() }
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
-                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!)
+                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true)
                     r.addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
                     r.addOption("--restrict-filenames")
                     r.addOption("--no-mtime")
