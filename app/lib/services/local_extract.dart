@@ -514,6 +514,16 @@ class LocalExtract {
 
   /// Doosra raasta: fxtwitter API (sensitive / naye posts jahan syndication na chale)
   static Future<VideoInfo?> _fx(String id, String url, Dio dio) async {
+    String? onlyLink;
+    final res = await _fxInner(id, url, dio, (l) => onlyLink = l);
+    if (res == null && onlyLink != null) {
+      throw ApiException('Is X post mein koi video ya photo nahi hai. Video wala hissa sirf ek bahar ka link hai '
+          '($onlyLink), jo X ki video nahi. Aise links aksar spam / dhoka hote hain, ehtiyat karein.');
+    }
+    return res;
+  }
+
+  static Future<VideoInfo?> _fxInner(String id, String url, Dio dio, void Function(String) linkOnly) async {
     try {
       final r = await dio.get('https://api.fxtwitter.com/status/$id');
       final t = (r.data is Map) ? (r.data as Map)['tweet'] : null;
@@ -551,7 +561,15 @@ class LocalExtract {
 
       addFrom(t);
       if (t['quote'] is Map) addFrom(t['quote'] as Map);
-      if (qs.isEmpty) return null;
+      if (qs.isEmpty) {
+        // Post mein media nahi, sirf link-card (video jaisi tasveer wala bahar ka link)
+        final card = t['card'];
+        final link = card is Map ? (card['url'] ?? '').toString() : '';
+        final inText = RegExp(r'https?://\S+').firstMatch((t['text'] ?? '').toString())?.group(0) ?? '';
+        final l = link.isNotEmpty ? link : inText;
+        if (l.isNotEmpty) linkOnly(Uri.tryParse(l)?.host ?? l);
+        return null;
+      }
       var text = (t['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
       if (text.length > 80) text = text.substring(0, 80);
       final author = t['author'] is Map ? ((t['author'] as Map)['name'] ?? '').toString() : '';
