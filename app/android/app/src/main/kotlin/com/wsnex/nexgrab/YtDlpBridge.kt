@@ -17,6 +17,7 @@ import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import com.yausername.youtubedl_android.YoutubeDLResponse
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -44,29 +45,94 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
     } catch (_: Throwable) { 0L }
 
-    /** yt-dlp ko GitHub se naya karo (YouTube har kuch hafte badalta hai). Fail ho to koi baat nahi. */
+    /** Chalti yt-dlp ki file kabhi na badlo: download = read lock, file badalna = write lock */
+    private val lock = java.util.concurrent.locks.ReentrantReadWriteLock()
+
+    private fun sha256(f: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun http(url: String, follow: Boolean = true): java.net.HttpURLConnection =
+        (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 15000; readTimeout = 30000; instanceFollowRedirects = follow
+            setRequestProperty("User-Agent", "NexGrab")
+        }
+
+    /**
+     * yt-dlp ko GitHub se naya karo (YouTube har kuch hafte badalta hai).
+     * Pehle alag file mein poori download, SHA-256 se check, phir sirf tab lagao jab koi download na chal raha ho.
+     * Fail ho to purani hi chalti rahe.
+     */
     private fun autoUpdate(force: Boolean = false) {
         val p = ctx.getSharedPreferences("nexgrab_ytdlp", Context.MODE_PRIVATE)
         val last = p.getLong("lastUpdate", 0L)
         if (!force && System.currentTimeMillis() - last < 2L * 24 * 3600 * 1000) return
         pool.execute {
+            val tmp = File(ctx.cacheDir, "yt-dlp.new")
             try {
-                YoutubeDL.getInstance().updateYoutubeDL(ctx, YoutubeDL.UpdateChannel.STABLE)
+                val base = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+                val want = http(base + "SHA2-256SUMS").inputStream.bufferedReader().readLines()
+                    .firstOrNull { it.trim().endsWith("  yt-dlp") }?.trim()?.substringBefore(" ")?.lowercase()
+                    ?: throw Exception("checksum nahi mila")
+                val cur = File(ytDir, YoutubeDL.ytdlpBin)
+                if (cur.isFile && sha256(cur) == want) {
+                    p.edit().putLong("lastUpdate", System.currentTimeMillis()).apply(); return@execute
+                }
+                tmp.delete()
+                http(base + "yt-dlp").inputStream.use { i -> tmp.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+                if (sha256(tmp) != want) throw Exception("download adhoora / kharab")
+                val tag = try {
+                    // .../releases/download/<tag>/yt-dlp
+                    http(base + "yt-dlp", follow = false).getHeaderField("Location")
+                        ?.substringBeforeLast("/")?.substringAfterLast("/")
+                } catch (_: Throwable) { null }
+                // Intezar karo jab tak koi yt-dlp na chal raha ho (tryLock() line mein nahi lagta, naye downloads nahi rukte)
+                var got = false
+                for (k in 0 until 180) { if (lock.writeLock().tryLock()) { got = true; break }; Thread.sleep(20000) }
+                if (!got) return@execute
+                try {
+                    ytDir.mkdirs()
+                    if (!tmp.renameTo(cur)) { tmp.copyTo(cur, overwrite = true) }
+                    ctx.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE).edit().apply {
+                        if (tag != null) { putString("dlpVersion", tag); putString("dlpVersionName", "yt-dlp $tag") }
+                    }.apply()
+                } finally { lock.writeLock().unlock() }
                 p.edit().putLong("lastUpdate", System.currentTimeMillis()).apply()
-            } catch (e: Throwable) { CrashLog.write(ctx, "yt-dlp update", e) }
+            } catch (e: Throwable) {
+                tmp.delete()
+                CrashLog.write(ctx, "yt-dlp update", e)
+            }
         }
     }
 
-    /** execute + agar purani yt-dlp ki wajah se "no such option" aaye to nayi laga kar dobara */
-    private fun exec(r: YoutubeDLRequest, id: String? = null, cb: ((Float, Long, String) -> Unit)? = null) =
+    private fun broken(e: Throwable): Boolean {
+        val m = (e.message ?: "") + " " + (e.cause?.message ?: "")
+        return m.contains("no such option") || m.contains("ZipImportError") || m.contains("bad local file header") ||
+            m.contains("can't open file")
+    }
+
+    private fun runYt(r: YoutubeDLRequest, id: String?, cb: ((Float, Long, String) -> Unit)?): YoutubeDLResponse {
+        lock.readLock().lock()
+        try { return YoutubeDL.getInstance().execute(r, id, cb) } finally { lock.readLock().unlock() }
+    }
+
+    /** execute + agar yt-dlp file purani/kharab ho to app wali sahi file laga kar dobara */
+    private fun exec(r: YoutubeDLRequest, id: String? = null, cb: ((Float, Long, String) -> Unit)? = null): YoutubeDLResponse =
         try {
-            YoutubeDL.getInstance().execute(r, id, cb)
+            runYt(r, id, cb)
         } catch (e: Throwable) {
-            if ((e.message ?: "").contains("no such option")) {
-                resetYtdlp()
-                YoutubeDL.getInstance().init_ytdlp(ctx, ytDir)
+            if (broken(e)) {
+                val w = lock.writeLock()
+                val got = w.tryLock(120, java.util.concurrent.TimeUnit.SECONDS)
+                try {
+                    resetYtdlp()
+                    YoutubeDL.getInstance().init_ytdlp(ctx, ytDir)
+                } finally { if (got) w.unlock() }
+                ctx.getSharedPreferences("nexgrab_ytdlp", Context.MODE_PRIVATE).edit().putLong("lastUpdate", 0L).apply()
                 autoUpdate(force = true)
-                YoutubeDL.getInstance().execute(r, id, cb)
+                runYt(r, id, cb)
             } else throw e
         }
 
