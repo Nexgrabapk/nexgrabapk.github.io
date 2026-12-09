@@ -108,6 +108,10 @@ jobs:
           curl -sSL -o ff.zip https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
           unzip -q ff.zip -d ff
           cp ff/*/bin/* $T/
+          # YouTube ke liye JS engine (deno) - iske baghair YouTube login / bot-check maangta hai
+          curl -fsSL -o deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
+          unzip -q -o deno.zip -d $T
+          test -f $T/deno.exe
           ls -la $T
       - name: Tor (PC par band sites ke liye) + bridges
         run: |

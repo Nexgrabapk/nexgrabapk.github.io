@@ -104,6 +104,8 @@ class DesktopYtDlp {
         '--no-warnings',
         '--no-check-certificates',
         if (_ff != null) ...['--ffmpeg-location', _ff!],
+        // YouTube ka JS engine (deno) - purani app bhi yahi use karti thi
+        if (_ff != null && File('$_ff\\deno.exe').existsSync()) ...['--js-runtimes', 'deno:$_ff\\deno.exe'],
         '--socket-timeout', proxy == null ? '40' : '90',
         '--retries', proxy == null ? '5' : '15',
         '--fragment-retries', proxy == null ? '15' : '40',

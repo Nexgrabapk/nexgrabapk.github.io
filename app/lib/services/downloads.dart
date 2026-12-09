@@ -613,7 +613,12 @@ class Downloads extends ChangeNotifier {
         item.error = e.toString().replaceFirst('Exception: ', '');
       }
       item.pct = null;
-      _autoRetry(item);
+      // YouTube login/bot -> YouTube ki apni stream; Tor block -> naya raasta
+      if (item.status == DlStatus.failed) {
+        _fallback(item);
+      } else {
+        _autoRetry(item);
+      }
     }
     _pump();
     await _save();

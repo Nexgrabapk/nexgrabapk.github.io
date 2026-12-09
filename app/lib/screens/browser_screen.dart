@@ -358,19 +358,10 @@ class BrowserScreenState extends State<BrowserScreen> {
             if (linkUrl != null)
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.tab_rounded, color: NX.cyan),
-                title: const Text('Naye tab mein kholo'),
-                onTap: () {
-                  Navigator.pop(c);
-                  setState(() => _newTab(linkUrl));
-                  _toast('Naya tab khula (${_tabs.length} tabs)');
-                },
-              ),
-            if (linkUrl != null)
-              ListTile(
-                dense: true,
                 leading: const Icon(Icons.download_rounded, color: NX.cyan),
-                title: const Text('Link ki video download karo'),
+                title: Text(isImg ? 'Is video ko download karo' : 'Link ki video download karo',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: isImg ? const Text('Tasveer ke peeche wali video (qualities ke saath)') : null,
                 onTap: () {
                   Navigator.pop(c);
                   if (Api.isDirect(linkUrl)) {
@@ -380,11 +371,22 @@ class BrowserScreenState extends State<BrowserScreen> {
                   }
                 },
               ),
+            if (linkUrl != null)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.tab_rounded, color: NX.cyan),
+                title: const Text('Naye tab mein kholo'),
+                onTap: () {
+                  Navigator.pop(c);
+                  setState(() => _newTab(linkUrl));
+                  _toast('Naya tab khula (${_tabs.length} tabs)');
+                },
+              ),
             if (mUrl != null)
               ListTile(
                 dense: true,
                 leading: Icon(isImg ? Icons.image_rounded : Icons.movie_rounded, color: NX.green),
-                title: Text(isImg ? 'Image download karo' : 'Yeh video download karo'),
+                title: Text(isImg ? (linkUrl != null ? 'Sirf tasveer (thumbnail) save karo' : 'Image download karo') : 'Yeh video download karo'),
                 onTap: () {
                   Navigator.pop(c);
                   _download(PageMedia(isImg ? 'image' : 'video', mUrl, (media?['name'] ?? '').toString(),
