@@ -81,13 +81,16 @@ function pick(el){
   if(media && (!media.url || /^(blob|data):/.test(media.url))) media=null;
   return (media||link)?{media:media,link:link}:null;
 }
-var O={passive:true,capture:true};
+var O={passive:true,capture:true}, last=0;
+function send(p){ var n=Date.now(); if(n-last<1200) return; last=n; try{NexGrab.postMessage(JSON.stringify(p));}catch(x){} }
+// Android WebView ~0.5s par khud long-press shuru karta hai aur "touchcancel" bhejta hai - is liye
+// asal long-press ka signal (contextmenu) bhi pakdo, aur touchcancel par timer mat roko
 window.addEventListener('touchstart',function(e){clearTimeout(t); var p=pick(e.target); if(!p) return;
   var tc=e.touches&&e.touches[0]; sx=tc?tc.clientX:0; sy=tc?tc.clientY:0;
-  t=setTimeout(function(){ try{NexGrab.postMessage(JSON.stringify(p));}catch(x){} },600);},O);
+  t=setTimeout(function(){ send(p); },550);},O);
 window.addEventListener('touchmove',function(e){var tc=e.touches&&e.touches[0]; if(tc && (Math.abs(tc.clientX-sx)>12||Math.abs(tc.clientY-sy)>12)) clearTimeout(t);},O);
-['touchend','touchcancel','scroll'].forEach(function(n){window.addEventListener(n,function(){clearTimeout(t)},O);});
-window.addEventListener('contextmenu',function(e){ if(pick(e.target)) e.preventDefault(); },{capture:true});
+['touchend','scroll'].forEach(function(n){window.addEventListener(n,function(){clearTimeout(t)},O);});
+window.addEventListener('contextmenu',function(e){ var p=pick(e.target); if(p){ e.preventDefault(); clearTimeout(t); send(p); } },{capture:true});
 })();
 ''';
 
