@@ -10,6 +10,7 @@ import '../services/extension_export.dart';
 import '../services/settings.dart';
 import '../services/tor.dart';
 import '../services/updater.dart';
+import '../services/ytdlp.dart';
 import '../theme.dart';
 import '../desktop/pc_shell.dart';
 import 'accounts.dart';
@@ -245,6 +246,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: Text('Current version ${AppConfig.appVersion}'),
                 onTap: () => Updater.check(context),
               ),
+              if (Platform.isAndroid) ...[
+                const Divider(height: 1, color: Colors.white10),
+                const _YtDlpTile(),
+              ],
               const Divider(height: 1, color: Colors.white10),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -325,4 +330,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.only(left: 4, bottom: 5),
         child: Text(t, style: const TextStyle(color: NX.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
       );
+}
+
+
+/// yt-dlp ka version + abhi update (YouTube waghera badalte rehte hain)
+class _YtDlpTile extends StatefulWidget {
+  const _YtDlpTile();
+
+  @override
+  State<_YtDlpTile> createState() => _YtDlpTileState();
+}
+
+class _YtDlpTileState extends State<_YtDlpTile> {
+  String _v = '...';
+  String _msg = '';
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    YtDlp.version().then((v) {
+      if (mounted) setState(() => _v = v ?? '-');
+    });
+  }
+
+  Future<void> _update() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _msg = 'GitHub se naya yt-dlp la raha hai...';
+    });
+    final r = await YtDlp.update();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _v = (r['version'] ?? _v).toString();
+      _msg = (r['msg'] ?? '').toString();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      leading: _busy
+          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.memory_rounded, color: NX.cyan),
+      title: Text('yt-dlp $_v'),
+      subtitle: Text(_msg.isEmpty ? 'Dabayein: abhi naya version check / update karo' : _msg),
+      onTap: _update,
+    );
+  }
 }

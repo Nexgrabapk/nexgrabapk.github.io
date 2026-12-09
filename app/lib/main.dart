@@ -13,6 +13,7 @@ import 'services/bg.dart';
 import 'services/downloads.dart';
 import 'services/settings.dart';
 import 'services/updater.dart';
+import 'services/ytdlp.dart';
 import 'theme.dart';
 
 Future<void> main(List<String> args) async {
@@ -104,6 +105,8 @@ class _ShellState extends State<Shell> {
       } catch (_) {}
       await _showCrash();
       if (Platform.isAndroid) await Bg.sysCleanup(AppConfig.appVersion);
+      // Purani app jaisa: app khulte hi yt-dlp tayyar + (2 din baad) background mein naya version
+      if (Platform.isAndroid) YtDlp.version();
       if (mounted) Updater.check(context, silent: true);
     });
   }

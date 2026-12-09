@@ -502,9 +502,22 @@ class Downloads extends ChangeNotifier {
     // yt-dlp (dono client sets) fail: koi bhi wajah ho, ek dafa YouTube ki seedhi stream try karo
     if (item.status == DlStatus.cancelled) return false;
     item.ytAlt = true;
+    // Doosra raasta dhoondte waqt laal "Fail" na dikhe
+    final err = item.error;
+    item.status = DlStatus.preparing;
+    item.error = '';
+    _changed();
+    bool giveUp() {
+      if (item.status != DlStatus.cancelled) {
+        item.status = DlStatus.failed;
+        item.error = err;
+        _changed();
+      }
+      return false;
+    }
     try {
       final info = await LocalExtract.tryInfo(item.url);
-      if (info == null) return false;
+      if (info == null) return giveUp();
       final direct = info.qualities.where((q) => q.id.startsWith(LocalExtract.directPrefix)).toList();
       Quality? pick;
       if (item.qid.endsWith(':audio')) {
@@ -516,7 +529,7 @@ class Downloads extends ChangeNotifier {
         vids.sort((a, b) => h(b).compareTo(h(a)));
         pick = vids.where((q) => h(q) <= want).firstOrNull ?? vids.lastOrNull;
       }
-      if (pick == null) return false;
+      if (pick == null) return giveUp();
       item.qid = pick.id;
       item.quality = '${pick.label.replaceAll(' (phone)', '')} (YouTube)';
       item.status = DlStatus.queued;
@@ -527,7 +540,7 @@ class Downloads extends ChangeNotifier {
       _changed();
       return true;
     } catch (_) {
-      return false;
+      return giveUp();
     }
   }
 

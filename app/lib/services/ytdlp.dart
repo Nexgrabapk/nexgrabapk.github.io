@@ -233,6 +233,25 @@ class YtDlp {
     }
   }
 
+  /// Android: yt-dlp ka chalta version. Pehli dafa bulane par init + (2 din baad) background update.
+  static Future<String?> version() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _ch.invokeMethod<String>('version');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Android: abhi GitHub se nayi yt-dlp. {version, msg}
+  static Future<Map> update() async {
+    try {
+      return await _ch.invokeMethod<Map>('update') ?? {};
+    } catch (e) {
+      return {'msg': '$e'};
+    }
+  }
+
   static Future<void> cancel(String id) async {
     if (Platform.isWindows) {
       DesktopYtDlp.cancel(id);

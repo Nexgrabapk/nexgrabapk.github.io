@@ -51,6 +51,21 @@ jobs:
         run: |
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
+      - name: Latest yt-dlp APK ke andar (phone ko GitHub na khule tab bhi naya)
+        run: |
+          D=android/app/src/main/assets/ytdlp
+          mkdir -p $D
+          B=https://github.com/yt-dlp/yt-dlp/releases/latest/download
+          LOC=$(curl -sI $B/yt-dlp | grep -i '^location:' | tr -d '\r')
+          TAG=$(echo "$LOC" | sed -E 's#.*/download/([^/]+)/yt-dlp.*#\1#')
+          curl -fsSL -o $D/yt-dlp $B/yt-dlp
+          curl -fsSL -o sums $B/SHA2-256SUMS
+          WANT=$(grep -E '  yt-dlp$' sums | cut -d' ' -f1)
+          GOT=$(sha256sum $D/yt-dlp | cut -d' ' -f1)
+          test "$WANT" = "$GOT"
+          echo "$TAG" | grep -Eq '^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}'
+          printf '%s' "$TAG" > $D/version.txt
+          ls -l $D; cat $D/version.txt; rm -f sums
       - name: Build APKs
         run: |
           mkdir -p ../dist
