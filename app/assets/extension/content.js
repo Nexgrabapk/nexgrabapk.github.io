@@ -2,7 +2,9 @@
 (function () {
   if (window.__nexgrab2) return; window.__nexgrab2 = true;
   const S = (t, c) => { const e = document.createElement(t); if (c) e.className = c; return e; };
-  const send = (m) => new Promise((res) => { try { chrome.runtime.sendMessage(m, (r) => res(r || { ok: false, error: chrome.runtime.lastError && chrome.runtime.lastError.message })); } catch (e) { res({ ok: false, error: String(e) }); } });
+  // Extension dobara load / update hui ho to purane khule page mein chrome.runtime gayab ho jata hai
+  const STALE = 'NexGrab extension naya load hua hai - is page ko ek dafa refresh (F5) karein';
+  const send = (m) => new Promise((res) => { if (!(window.chrome && chrome.runtime && chrome.runtime.id)) return res({ ok: false, error: STALE }); try { chrome.runtime.sendMessage(m, (r) => res(r || { ok: false, error: chrome.runtime.lastError && chrome.runtime.lastError.message })); } catch (e) { res({ ok: false, error: String(e) }); } });
 
   const btn = S('div', 'nxg-btn'); btn.textContent = '⬇ Download';
   btn.title = 'NexGrab: is video ko download karo';
