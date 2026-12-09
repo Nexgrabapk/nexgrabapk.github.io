@@ -185,8 +185,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
             val ea = ArrayList<String>()
             // 403 / "bot nahi ho" par doosre player clients (purani app wala hal)
             if (alt) ea.add("player_client=android_vr,tv,web_safari")
-            // Download: file ko 10MB tukron mein (YouTube ka apna tareeqa) - kai tukre ek saath + asli % progress, throttle/403 nahi
-            if (dl) ea.add("formats=dashy")
+            // (formats=dashy hataya: phone par YouTube ne pehla tukra hi nahi diya - "fragment 1 not found")
             if (ea.isNotEmpty()) r.addOption("--extractor-args", "youtube:" + ea.joinToString(";"))
         }
         if (url.isNotEmpty()) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }

@@ -101,8 +101,7 @@ class DesktopYtDlp {
   static List<String> _base(String? proxy, {bool alt = false, bool dl = false}) => [
         // YouTube: sab settings EK --extractor-args mein (doosra pehle ko mita deta hai).
         // dl: 10MB tukre ek saath (asli % progress, YouTube throttle/403 nahi)
-        if (alt || dl)
-          ...['--extractor-args', 'youtube:${[if (alt) 'player_client=android_vr,tv,web_safari', if (dl) 'formats=dashy'].join(';')}'],
+        if (alt) ...['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari'],
         '--no-playlist',
         '--no-warnings',
         '--no-check-certificates',

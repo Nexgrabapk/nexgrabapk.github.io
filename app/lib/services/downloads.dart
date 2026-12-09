@@ -499,7 +499,8 @@ class Downloads extends ChangeNotifier {
       return true;
     }
     if (item.platform != 'YouTube' || !item.qid.startsWith('ytdlp') || item.ytAlt) return false;
-    if (!RegExp(r'login|sign in|bot|cookies', caseSensitive: false).hasMatch(item.error)) return false;
+    // yt-dlp (dono client sets) fail: koi bhi wajah ho, ek dafa YouTube ki seedhi stream try karo
+    if (item.status == DlStatus.cancelled) return false;
     item.ytAlt = true;
     try {
       final info = await LocalExtract.tryInfo(item.url);
