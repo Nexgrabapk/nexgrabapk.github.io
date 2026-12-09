@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../desktop/pc_dialogs.dart';
 import '../services/api.dart';
 import '../services/downloads.dart';
 import '../services/settings.dart';
@@ -71,8 +72,12 @@ class HomeScreenState extends State<HomeScreen> {
     final info = _info;
     if (info == null) return;
     final q = info.qualities.firstWhere((e) => e.id == _selected, orElse: () => info.qualities.first);
-    Downloads.I.start(info, q);
-    _snack('Download shuru: ${q.label}');
+    if (Platform.isWindows) {
+      PcDialogs.request(info, q); // IDM jaisa: naam / jagah poochh kar
+    } else {
+      Downloads.I.start(info, q);
+      _snack('Download shuru: ${q.label}');
+    }
     setState(() {
       _info = null;
       _ctrl.clear();

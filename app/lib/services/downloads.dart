@@ -68,6 +68,19 @@ class DownloadItem {
   DateTime? retryAt;
   bool get isYtdlp => qid.startsWith('ytdlp');
 
+  /// IDM jaisa: user ka chuna hua folder / file naam (khali = apne aap)
+  String dir = '';
+  String fileName = '';
+  /// "Download Later": list mein hai magar khud shuru nahi hoga
+  bool held = false;
+  /// Pause: hisse (parts) mehfooz, Resume par wahin se
+  bool paused = false;
+  /// Har connection ka hissa: kitna aaya / kitna chahiye (IDM ki patti)
+  List<int> segGot = const [];
+  List<int> segNeed = const [];
+  /// Server range (resume) deta hai?
+  bool resumable = false;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'url': url,
@@ -82,6 +95,10 @@ class DownloadItem {
         'error': error,
         'createdAt': createdAt,
         'qid': qid,
+        'dir': dir,
+        'fileName': fileName,
+        'held': held,
+        'paused': paused,
       };
 
   static DownloadItem fromJson(Map<String, dynamic> j) {
@@ -106,7 +123,12 @@ class DownloadItem {
       path: j['path'] ?? '',
       error: j['error'] ?? '',
       createdAt: j['createdAt'] ?? 0,
-    )..qid = (j['qid'] ?? 'best').toString();
+    )
+      ..qid = (j['qid'] ?? 'best').toString()
+      ..dir = (j['dir'] ?? '').toString()
+      ..fileName = (j['fileName'] ?? '').toString()
+      ..held = j['held'] == true
+      ..paused = j['paused'] == true;
   }
 }
 
@@ -285,7 +307,10 @@ class Downloads extends ChangeNotifier {
     return p;
   }
 
-  DownloadItem start(VideoInfo info, Quality q) {
+  /// Download khatam (PC: "Download complete" window)
+  static void Function(DownloadItem item)? onDone;
+
+  DownloadItem start(VideoInfo info, Quality q, {String dir = '', String name = '', bool later = false}) {
     final item = DownloadItem(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       url: info.url,
@@ -295,10 +320,47 @@ class Downloads extends ChangeNotifier {
       quality: q.label,
       status: DlStatus.queued,
       createdAt: DateTime.now().millisecondsSinceEpoch,
-    )..qid = q.id;
+    )
+      ..qid = q.id
+      ..dir = dir
+      ..fileName = name
+      ..held = later;
     items.insert(0, item);
     _pump();
+    _save();
     return item;
+  }
+
+  /// IDM Pause: hisse mehfooz rehte hain
+  void pause(DownloadItem item) {
+    if (!item.active) return;
+    item.paused = true;
+    if (item.status == DlStatus.queued) {
+      item.status = DlStatus.cancelled;
+      _changed();
+      _save();
+      return;
+    }
+    if (item.isYtdlp) {
+      item.status = DlStatus.cancelled;
+      YtDlp.cancel(item.id);
+      _changed();
+      return;
+    }
+    item.token?.cancel('pause');
+  }
+
+  /// Pause / Later / ruka hua -> wahin se shuru
+  void resume(DownloadItem item) {
+    if (item.active && !item.held) return;
+    item.paused = false;
+    item.held = false;
+    item.error = '';
+    item.tries = 0;
+    item.retryAt = null;
+    item.status = DlStatus.queued;
+    _pump();
+    _save();
   }
 
   void retry(DownloadItem old) {
@@ -334,7 +396,7 @@ class Downloads extends ChangeNotifier {
     final max = Settings.maxParallel;
     final now = DateTime.now();
     final waiting = items.reversed
-        .where((e) => e.status == DlStatus.queued && (e.retryAt == null || !e.retryAt!.isAfter(now)))
+        .where((e) => e.status == DlStatus.queued && !e.held && (e.retryAt == null || !e.retryAt!.isAfter(now)))
         .toList();
     for (final it in waiting) {
       if (runningCount >= max) break;
@@ -354,7 +416,14 @@ class Downloads extends ChangeNotifier {
     final qid = item.qid;
     if (item.isYtdlp) return _runYtdlp(item);
     try {
-      final dir = await saveDir();
+      var dir = await saveDir();
+      if (item.dir.isNotEmpty) {
+        try {
+          final d = Directory(item.dir);
+          if (!await d.exists()) await d.create(recursive: true);
+          dir = d;
+        } catch (_) {}
+      }
       final url = Api.downloadUrl(item.url, qid);
       final local = qid.startsWith(LocalExtract.directPrefix);
       final direct = url == item.url || local;
@@ -385,7 +454,13 @@ class Downloads extends ChangeNotifier {
         final typed = h == null ? null : _extFromType(h.value('content-type'));
         final hasExt = RegExp(r'\.[A-Za-z0-9]{2,5}$').hasMatch(item.title);
         final t = hasExt ? item.title : '${item.title}${typed ?? fallbackExt}';
-        var name = (h == null ? null : _nameFromHeaders(h)) ?? t;
+        // User ne naam khud likha ho to wohi (ext na ho to asli wali laga do)
+        var name = item.fileName.isNotEmpty ? item.fileName : ((h == null ? null : _nameFromHeaders(h)) ?? t);
+        if (item.fileName.isNotEmpty && !RegExp(r'\.[A-Za-z0-9]{2,5}$').hasMatch(name)) {
+          final real = (h == null ? null : _nameFromHeaders(h)) ?? t;
+          final d0 = real.lastIndexOf('.');
+          name = '$name${d0 > 0 ? real.substring(d0) : fallbackExt}';
+        }
         final dot = name.lastIndexOf('.');
         final base = dot > 0 ? name.substring(0, dot) : name;
         final ext = dot > 0 ? name.substring(dot) : fallbackExt;
@@ -440,10 +515,12 @@ class Downloads extends ChangeNotifier {
       item.status = DlStatus.done;
       if (item.total == 0) item.total = item.received;
       Bg.scan(item.path);
+      onDone?.call(item);
       if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
         item.status = DlStatus.cancelled;
+        if (item.paused) item.error = '';
       } else {
         item.status = DlStatus.failed;
         item.error = await _readError(e);
@@ -616,11 +693,22 @@ class Downloads extends ChangeNotifier {
       });
       item.stage = '';
       if (item.status == DlStatus.cancelled) return;
-      final dir = await saveDir();
+      var dir = await saveDir();
+      if (item.dir.isNotEmpty) {
+        try {
+          final d = Directory(item.dir);
+          if (!await d.exists()) await d.create(recursive: true);
+          dir = d;
+        } catch (_) {}
+      }
       final src = File(temp);
       final dot = temp.lastIndexOf('.');
       final ext = dot > 0 ? temp.substring(dot) : (q == 'audio' ? '.mp3' : '.mp4');
-      final dest = _uniquePath(dir.path, '${_clean(item.title)}$ext');
+      // User ka likha naam (ext yt-dlp wali hi rahe - mp3/mp4 jo bani)
+      var base = item.fileName.isNotEmpty ? item.fileName : item.title;
+      final bd = base.lastIndexOf('.');
+      if (item.fileName.isNotEmpty && bd > 0 && base.length - bd <= 5) base = base.substring(0, bd);
+      final dest = _uniquePath(dir.path, '${_clean(base)}$ext');
       try {
         await src.rename(dest);
       } catch (_) {
@@ -634,6 +722,7 @@ class Downloads extends ChangeNotifier {
       item.pct = null;
       item.status = DlStatus.done;
       Bg.scan(dest);
+      onDone?.call(item);
       if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
     } catch (e) {
       if (stalled && item.status != DlStatus.cancelled) {
@@ -662,6 +751,8 @@ class Downloads extends ChangeNotifier {
       {Map<String, String> hdr = const {}, Duration? idle}) async {
     int total = 0;
     String path = '';
+    // Resume: pichli dafa ka size aur jagah (wahi file ho to hisse rakh lo)
+    final prevTotal = item.total, prevPath = item.path;
     try {
       final r = await dio.get<ResponseBody>(
         url,
@@ -678,6 +769,7 @@ class Downloads extends ChangeNotifier {
         await r.data?.stream.drain<void>();
       } catch (_) {}
       if (r.statusCode != 206) return false;
+      item.resumable = true;
       total = int.tryParse(cr.split('/').last.trim()) ?? 0;
       if (total >= 2 * 1024 * 1024) path = nameFor(r.headers);
     } catch (e) {
@@ -690,6 +782,9 @@ class Downloads extends ChangeNotifier {
     item.parts = n;
     final size = (total / n).ceil();
     final got = List<int>.filled(n, 0);
+    final keep = prevTotal == total && prevPath == path && prevPath.isNotEmpty;
+    item.segGot = got;
+    item.segNeed = List<int>.generate(n, (i) => i == n - 1 ? total - i * size : size);
     item.path = path;
     item.total = total;
     item.status = DlStatus.downloading;
@@ -704,7 +799,13 @@ class Downloads extends ChangeNotifier {
         final part = '$path.part$i';
         parts.add(part);
         final pf = File(part);
-        if (await pf.exists()) await pf.delete();
+        if (await pf.exists()) {
+          if (keep && await pf.length() <= need) {
+            got[i] = await pf.length(); // Resume: jitna pehle aaya tha
+          } else {
+            await pf.delete();
+          }
+        }
         // YouTube (googlevideo) bade range par raftaar gira deta / 403 deta hai: 10MB ke tukron mein mango
         final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 0;
         var fails = 0;
@@ -766,11 +867,14 @@ class Downloads extends ChangeNotifier {
       }
       return true;
     } catch (e) {
-      for (final p in parts) {
-        try {
-          final f = File(p);
-          if (await f.exists()) await f.delete();
-        } catch (_) {}
+      // Pause par hisse mehfooz (Resume wahin se), warna saaf
+      if (!item.paused) {
+        for (final p in parts) {
+          try {
+            final f = File(p);
+            if (await f.exists()) await f.delete();
+          } catch (_) {}
+        }
       }
       rethrow;
     }

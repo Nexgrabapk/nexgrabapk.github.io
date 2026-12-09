@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../desktop/pc_dialogs.dart';
 import '../services/downloads.dart';
 import '../theme.dart';
 import '../widgets/nx_thumb.dart';
@@ -87,10 +88,11 @@ class _Tile extends StatelessWidget {
         ),
       DlStatus.done => ('Mukammal • ${fmtBytes(item.total)}', NX.green),
       DlStatus.failed => ('Fail: ${item.error}', NX.red),
-      DlStatus.cancelled => ('Cancel / ruka hua', NX.muted),
+      DlStatus.cancelled => (item.paused ? 'Ruka hua (Pause) - Resume dabayein' : 'Cancel / ruka hua', NX.muted),
     };
+    final status2 = item.held && item.status == DlStatus.queued ? 'Baad mein (Download Later) - ▶ se shuru karein' : status;
 
-    return NxCard(
+    final card = NxCard(
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,7 +119,7 @@ class _Tile extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text('${item.platform} • ${item.quality}',
                         style: const TextStyle(color: NX.muted, fontSize: 11.5)),
-                    Text(status,
+                    Text(status2,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: color, fontSize: 11.5)),
@@ -127,7 +129,7 @@ class _Tile extends StatelessWidget {
               _actions(context),
             ],
           ),
-          if (item.active) ...[
+          if (item.active && !item.held) ...[
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.only(right: 6),
@@ -144,17 +146,55 @@ class _Tile extends StatelessWidget {
         ],
       ),
     );
+    // PC: dabane par IDM jaisi detail window (connections, Pause / Resume)
+    if (!Platform.isWindows) return card;
+    return InkWell(borderRadius: BorderRadius.circular(14), onTap: () => PcDialogs.showProgress(item), child: card);
   }
 
   Widget _ph() => Container(color: NX.card2, child: const Icon(Icons.movie_rounded, color: NX.muted, size: 20));
 
   Widget _actions(BuildContext context) {
+    if (item.held && item.status == DlStatus.queued) {
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
+          tooltip: 'Shuru karo',
+          icon: const Icon(Icons.play_arrow_rounded, color: NX.green),
+          onPressed: () => Downloads.I.resume(item),
+        ),
+        IconButton(
+          tooltip: 'Hatao',
+          icon: const Icon(Icons.close_rounded, color: NX.red),
+          onPressed: () => Downloads.I.cancel(item),
+        ),
+      ]);
+    }
     if (item.active) {
-      return IconButton(
-        tooltip: 'Cancel',
-        icon: const Icon(Icons.close_rounded, color: NX.red),
-        onPressed: () => Downloads.I.cancel(item),
-      );
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
+          tooltip: 'Pause',
+          icon: const Icon(Icons.pause_rounded, color: NX.cyan),
+          onPressed: () => Downloads.I.pause(item),
+        ),
+        IconButton(
+          tooltip: 'Cancel',
+          icon: const Icon(Icons.close_rounded, color: NX.red),
+          onPressed: () => Downloads.I.cancel(item),
+        ),
+      ]);
+    }
+    if (item.paused) {
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
+          tooltip: 'Resume (wahin se)',
+          icon: const Icon(Icons.play_arrow_rounded, color: NX.green),
+          onPressed: () => Downloads.I.resume(item),
+        ),
+        IconButton(
+          tooltip: 'Hatao',
+          icon: const Icon(Icons.delete_outline_rounded, color: NX.muted, size: 20),
+          onPressed: () => askRemove(context, [item]),
+        ),
+      ]);
     }
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -165,11 +205,18 @@ class _Tile extends StatelessWidget {
             icon: const Icon(Icons.share_rounded, color: NX.cyan, size: 20),
             onPressed: () => shareItem(context, item),
           ),
+        if (item.status == DlStatus.done && Platform.isWindows)
+          IconButton(
+            tooltip: 'Folder mein dikhao',
+            icon: const Icon(Icons.folder_open_rounded, color: NX.cyan, size: 20),
+            onPressed: () => PcDialogs.openFolder(item.path),
+          ),
         if (item.status == DlStatus.done)
           IconButton(
             tooltip: 'Kholo',
             icon: const Icon(Icons.play_arrow_rounded, color: NX.green),
             onPressed: () async {
+              if (Platform.isWindows) return PcDialogs.open(item.path);
               final r = await OpenFilex.open(item.path);
               if (r.type != ResultType.done && context.mounted) {
                 ScaffoldMessenger.of(context)

@@ -10,6 +10,8 @@ import 'screens/home_screen.dart';
 import 'screens/settings_screen.dart';
 import 'config.dart';
 import 'services/bg.dart';
+import 'desktop/pc_dialogs.dart';
+import 'services/tor.dart';
 import 'services/downloads.dart';
 import 'services/settings.dart';
 import 'services/updater.dart';
@@ -38,6 +40,7 @@ class NexGrabApp extends StatelessWidget {
     return MaterialApp(
       title: 'NexGrab',
       debugShowCheckedModeBanner: false,
+      navigatorKey: PcDialogs.navKey,
       theme: NX.theme(),
       home: Platform.isWindows
           ? ValueListenableBuilder<bool>(
@@ -153,8 +156,115 @@ class _ShellState extends State<Shell> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _homeKey.currentState?.setLink(text));
   }
 
+  /// PC: left side menu (Grab / Downloads / Settings) + Tor switch + Extension - Browser nahi (apna Chrome)
+  Widget _pcLayout() {
+    const map = {0: 0, 2: 1, 3: 2};
+    const back = [0, 2, 3];
+    return Scaffold(
+      body: Row(children: [
+        AnimatedBuilder(
+          animation: Listenable.merge([Downloads.I, Tor.I]),
+          builder: (context, _) {
+            final n = Downloads.I.activeCount;
+            return NavigationRail(
+              extended: true,
+              minExtendedWidth: 210,
+              backgroundColor: NX.card,
+              indicatorColor: NX.cyan.withValues(alpha: 0.18),
+              selectedIndex: map[_tab] ?? 0,
+              onDestinationSelected: (i) => setState(() => _tab = back[i]),
+              leading: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 18, 8, 18),
+                child: ShaderMask(
+                  shaderCallback: (r) => NX.gradient.createShader(r),
+                  child: const Text('NexGrab', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Colors.white)),
+                ),
+              ),
+              destinations: [
+                const NavigationRailDestination(icon: Icon(Icons.bolt_rounded), label: Text('Grab (link)')),
+                NavigationRailDestination(
+                  icon: Badge(isLabelVisible: n > 0, label: Text('$n'), child: const Icon(Icons.download_rounded)),
+                  label: const Text('Downloads'),
+                ),
+                const NavigationRailDestination(icon: Icon(Icons.settings_rounded), label: Text('Settings')),
+              ],
+              trailing: Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+                    child: SizedBox(
+                      width: 186,
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                          decoration: BoxDecoration(color: NX.card2, borderRadius: BorderRadius.circular(10)),
+                          child: Row(children: [
+                            Icon(Icons.security_rounded, size: 18, color: Tor.I.isOn ? NX.green : NX.muted),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                Tor.I.isOn ? 'Tor ON' : (Tor.I.isStarting ? 'Tor ${Tor.I.progress}%' : 'Tor OFF'),
+                                style: TextStyle(fontSize: 13, color: Tor.I.isOn ? NX.green : null),
+                              ),
+                            ),
+                            Switch(
+                              value: Tor.I.isOn || Tor.I.isStarting,
+                              onChanged: (v) => v ? Tor.I.start() : Tor.I.stop(),
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          Tor.I.isOn ? 'Har link Tor se download hoga' : 'Band sites ke liye Tor on karein',
+                          style: const TextStyle(fontSize: 11, color: NX.muted),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => PcDialogs.extension(context),
+                            icon: const Icon(Icons.extension_rounded, size: 18),
+                            label: const Text('Browser Extension'),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        Expanded(
+          child: Column(children: [
+            if (_tab != 0)
+              Container(
+                height: 56,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(_tab == 2 ? 'Downloads' : 'Settings', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              ),
+            Expanded(
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  HomeScreen(key: _homeKey, onStarted: () => setState(() => _tab = 2)),
+                  const SizedBox.shrink(),
+                  const DownloadsScreen(),
+                  const SettingsScreen(),
+                ],
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (Platform.isWindows) return _pcLayout();
     const titles = ['NexGrab', 'Browser', 'Downloads', 'Settings'];
     return PopScope(
       canPop: _tab == 0,
@@ -172,7 +282,7 @@ class _ShellState extends State<Shell> {
           index: _tab,
           children: [
             HomeScreen(key: _homeKey, onStarted: () => setState(() => _tab = 2)),
-            if (Platform.isWindows) const _PcBrowserInfo() else BrowserScreen(key: _browserKey, onGrab: _openShared),
+            BrowserScreen(key: _browserKey, onGrab: _openShared),
             const DownloadsScreen(),
             const SettingsScreen(),
           ],
@@ -205,34 +315,6 @@ class _ShellState extends State<Shell> {
           );
         },
       ),
-      ),
-    );
-  }
-}
-
-/// PC par: apna Chrome/Edge + NexGrab extension (IDM jaisa)
-class _PcBrowserInfo extends StatelessWidget {
-  const _PcBrowserInfo();
-  @override
-  Widget build(BuildContext context) {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.extension_rounded, size: 44, color: NX.cyan),
-            SizedBox(height: 10),
-            Text('PC par apna Chrome / Edge hi browser hai', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            SizedBox(height: 6),
-            Text(
-              'NexGrab extension lagayein (Settings → Browser extension). Phir kisi bhi site par video ke upar '
-              '"⬇ Download" button aayega: resolution chunein, download yahan NexGrab mein shuru.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: NX.muted, fontSize: 13),
-            ),
-          ],
-        ),
       ),
     );
   }

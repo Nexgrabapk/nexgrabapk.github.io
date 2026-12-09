@@ -7,6 +7,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'pc_dialogs.dart';
 import '../services/downloads.dart';
 import '../services/pc_bridge.dart';
 import '../services/settings.dart';
@@ -27,8 +28,9 @@ class PcShell with WindowListener, TrayListener {
   final goTab = ValueNotifier<int>(-1);
   final grabLink = ValueNotifier<String>('');
 
-  static const _normal = Size(1040, 720);
+  static const _normal = Size(1180, 780);
   bool _visible = false;
+  bool _shownOnce = false;
 
   /// false = app pehle se chal rahi thi (us ko jaga diya), yeh copy band ho
   Future<bool> init(List<String> args) async {
@@ -73,6 +75,8 @@ class PcShell with WindowListener, TrayListener {
       showMain();
     };
     PcBridge.onDownload = (_) => _onNewDownload();
+    // IDM jaisa: mukammal hone par "Download complete" window
+    Downloads.onDone = (it) => PcDialogs.onDone(it);
 
     // yt-dlp tayyar + naya version (chupke se)
     unawaited(DesktopYtDlp.binDir().then((_) => DesktopYtDlp.selfUpdate()).catchError((_) {}));
@@ -95,6 +99,12 @@ class PcShell with WindowListener, TrayListener {
       await windowManager.center();
     }
     await windowManager.show();
+    // Pehli dafa poori screen par (chhoti khul kar mouse se kheenchna na pare)
+    try {
+      final sz = await windowManager.getSize();
+      if (!_shownOnce || sz.width < 900 || sz.height < 600) await windowManager.maximize();
+    } catch (_) {}
+    _shownOnce = true;
     await windowManager.focus();
     _visible = true;
   }

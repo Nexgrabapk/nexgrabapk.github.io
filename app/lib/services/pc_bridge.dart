@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../desktop/pc_dialogs.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -95,9 +97,11 @@ class PcBridge {
             'User-Agent': (j['ua'] ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36').toString(),
           };
           final fi = Api.directInfo(fu, name: (j['name'] ?? '').toString().split(RegExp(r'[\\/]')).last);
-          final fitem = Downloads.I.start(fi, fi.qualities.first);
-          onDownload?.call(fitem);
-          return send(200, {'ok': true, 'id': fitem.id});
+          // IDM jaisa: pehle naam / jagah poochho (window), phir download
+          unawaited(PcDialogs.request(fi, fi.qualities.first).then((it) {
+            if (it != null) onDownload?.call(it);
+          }));
+          return send(200, {'ok': true});
         case '/info':
           final url = (j['url'] ?? '').toString();
           if (!url.startsWith('http')) return send(400, {'error': 'Link sahi nahi'});
@@ -128,9 +132,10 @@ class PcBridge {
           final info = _infos[(j['token'] ?? '').toString()];
           if (info == null) return send(404, {'error': 'Dobara try karein'});
           final q = info.qualities.firstWhere((x) => x.id == j['qid'], orElse: () => info.qualities.first);
-          final item = Downloads.I.start(info, q);
-          onDownload?.call(item);
-          return send(200, {'ok': true, 'id': item.id});
+          unawaited(PcDialogs.request(info, q).then((it) {
+            if (it != null) onDownload?.call(it);
+          }));
+          return send(200, {'ok': true});
         default:
           return send(404, {'error': 'not found'});
       }

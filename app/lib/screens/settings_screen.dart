@@ -12,6 +12,7 @@ import '../services/tor.dart';
 import '../services/updater.dart';
 import '../services/ytdlp.dart';
 import '../theme.dart';
+import '../desktop/pc_dialogs.dart';
 import '../desktop/pc_shell.dart';
 import 'accounts.dart';
 
@@ -219,17 +220,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 10),
           _title('PC'),
           NxCard(
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text('Windows ke saath khud chalu ho'),
-              subtitle: const Text('Tray mein chupi rehti hai, extension ke downloads foran pakarti hai (IDM jaisa)'),
-              value: PcShell.autostart,
-              onChanged: (v) async {
-                await PcShell.setAutostart(v);
-                setState(() {});
-              },
-            ),
+            child: Column(children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Windows ke saath khud chalu ho'),
+                subtitle: const Text('Tray mein chupi rehti hai, extension ke downloads foran pakarti hai (IDM jaisa)'),
+                value: PcShell.autostart,
+                onChanged: (v) async {
+                  await PcShell.setAutostart(v);
+                  setState(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Download se pehle poochho'),
+                subtitle: const Text('File ka naam, jagah (folder), category - Start / Later / Cancel'),
+                value: PcDialogs.askBefore,
+                onChanged: (v) async {
+                  await PcDialogs.setAskBefore(v);
+                  setState(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Download ki detail window'),
+                subtitle: const Text('Raftaar, baqi waqt, har connection ki patti, Pause / Cancel'),
+                value: PcDialogs.showProgressBox,
+                onChanged: (v) async {
+                  await PcDialogs.setShowProgressBox(v);
+                  setState(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('"Download complete" window'),
+                subtitle: const Text('Open / Open with / Open folder'),
+                value: PcDialogs.showDoneBox,
+                onChanged: (v) async {
+                  await PcDialogs.setShowDoneBox(v);
+                  setState(() {});
+                },
+              ),
+            ]),
           ),
         ],
         const SizedBox(height: 10),
