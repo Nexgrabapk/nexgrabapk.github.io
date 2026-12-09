@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:convert';
 import 'dart:io';
@@ -393,9 +394,12 @@ class Downloads extends ChangeNotifier {
       }
 
       var done = false;
+      // Seedhi file: 60 sec (Tor 2 min) tak ek byte bhi na aaye to rabta toota maano aur wahin se dobara.
+      // (Pehle 15 minute intezar hota tha - download atka hua dikhta tha.) Server wale link ko tayyari ka waqt chahiye.
+      final idle = direct ? Duration(seconds: Tor.I.isOn ? 120 : 60) : null;
       // IDM jaisa: direct file ko kai hisson mein ek saath.
       if (direct && Settings.connections > 1) {
-        done = await _segmented(item, dio, url, nameFor, hdr: hdr);
+        done = await _segmented(item, dio, url, nameFor, hdr: hdr, idle: idle);
       }
       if (!done) {
         item.parts = 1;
@@ -407,7 +411,7 @@ class Downloads extends ChangeNotifier {
           },
           cancelToken: item.token,
           deleteOnError: true,
-          options: Options(headers: hdr),
+          options: Options(headers: hdr, receiveTimeout: idle),
           onReceiveProgress: (rec, total) {
             item.status = DlStatus.downloading;
             item.received = rec;
@@ -567,16 +571,26 @@ class Downloads extends ChangeNotifier {
     final viaTor = item.qid.startsWith('ytdlp-tor:') ||
         (direct && Tor.I.supported && (Tor.I.isOn || Api.isOnion(item.url)) && !Api.noTor(item.url));
     final q = direct ? 'best' : item.qid.substring(item.qid.indexOf(':') + 1);
+    // Nigrani: 3 minute tak yt-dlp se kuch na aaye (net atak gaya) to rok kar wahin se dobara
+    var last = DateTime.now();
+    var stalled = false;
+    final dog = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (item.status == DlStatus.downloading && DateTime.now().difference(last) > const Duration(minutes: 3)) {
+        stalled = true;
+        YtDlp.cancel(item.id);
+      }
+    });
     try {
       if (viaTor && !await Tor.I.ensure()) {
         throw Exception('Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
       }
       item.status = DlStatus.downloading;
       item.pct = 0;
-      item.parts = viaTor ? 4 : Settings.connections * 2;
+      item.parts = viaTor ? 4 : 8; // yt-dlp --concurrent-fragments
       _changed();
       final temp = await YtDlp.download(item.id, target, q, referer: direct ? item.url : null,
           proxy: viaTor ? (item.tries == 0 ? Tor.I.proxyUrl : Tor.I.proxyFor('${item.id}-${item.tries}')) : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
+        last = DateTime.now();
         item.pct = p;
         item.stage = stage;
         final sz = YtDlp.sizes[item.id] ?? 0;
@@ -608,7 +622,10 @@ class Downloads extends ChangeNotifier {
       Bg.scan(dest);
       if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
     } catch (e) {
-      if (item.status != DlStatus.cancelled) {
+      if (stalled && item.status != DlStatus.cancelled) {
+        item.status = DlStatus.failed;
+        item.error = 'Net ka rabta toot gaya (3 minute se koi data nahi aaya) - wahin se dobara';
+      } else if (item.status != DlStatus.cancelled) {
         item.status = DlStatus.failed;
         item.error = e.toString().replaceFirst('Exception: ', '');
       }
@@ -619,6 +636,8 @@ class Downloads extends ChangeNotifier {
       } else {
         _autoRetry(item);
       }
+    } finally {
+      dog.cancel();
     }
     _pump();
     await _save();
@@ -626,7 +645,7 @@ class Downloads extends ChangeNotifier {
 
   /// Range support ho to file ko N hisson mein parallel download karta hai.
   Future<bool> _segmented(DownloadItem item, Dio dio, String url, String Function(Headers?) nameFor,
-      {Map<String, String> hdr = const {}}) async {
+      {Map<String, String> hdr = const {}, Duration? idle}) async {
     int total = 0;
     String path = '';
     try {
@@ -634,6 +653,7 @@ class Downloads extends ChangeNotifier {
         url,
         options: Options(
           responseType: ResponseType.stream,
+          receiveTimeout: idle,
           headers: {...hdr, 'Range': 'bytes=0-0'},
           validateStatus: (s) => s != null && s < 400,
         ),
@@ -671,9 +691,14 @@ class Downloads extends ChangeNotifier {
         parts.add(part);
         final pf = File(part);
         if (await pf.exists()) await pf.delete();
-        for (var t = 0;; t++) {
+        // YouTube (googlevideo) bade range par raftaar gira deta / 403 deta hai: 10MB ke tukron mein mango
+        final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 0;
+        var fails = 0;
+        while (true) {
           final have = await pf.exists() ? await pf.length() : 0;
           if (have >= need) break;
+          final from = start + have;
+          final to = chunk > 0 ? min(end, from + chunk - 1) : end;
           final tmp = '$part.t';
           try {
             await dio.download(
@@ -681,7 +706,7 @@ class Downloads extends ChangeNotifier {
               tmp,
               cancelToken: item.token,
               deleteOnError: true,
-              options: Options(headers: {...hdr, 'Range': 'bytes=${start + have}-$end'}),
+              options: Options(headers: {...hdr, 'Range': 'bytes=$from-$to'}, receiveTimeout: idle),
               onReceiveProgress: (rec, _) {
                 got[i] = have + rec;
                 item.received = got.fold(0, (a, b) => a + b);
@@ -692,6 +717,7 @@ class Downloads extends ChangeNotifier {
             await o.addStream(File(tmp).openRead());
             await o.close();
             await File(tmp).delete();
+            fails = 0;
           } catch (e) {
             if (e is DioException && CancelToken.isCancel(e)) rethrow;
             try {
@@ -704,8 +730,9 @@ class Downloads extends ChangeNotifier {
                 await tf.delete();
               }
             } catch (_) {}
-            if (t + 1 >= tries) rethrow;
-            await Future.delayed(Duration(seconds: 2 + t * 2));
+            fails++;
+            if (fails >= tries) rethrow;
+            await Future.delayed(Duration(seconds: 2 + fails * 2));
           }
         }
         got[i] = need;

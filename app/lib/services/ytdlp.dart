@@ -31,9 +31,14 @@ class YtDlp {
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'progress' && call.arguments is Map) {
         final a = call.arguments as Map;
-        final p = (a['p'] as num?)?.toDouble() ?? 0;
+        final line = (a['line'] ?? '').toString();
+        // % khud line se: library ki regex sirf "ETA 00:12" wali line pakadti hai, jabke kai tukre
+        // ek saath aane par yt-dlp "ETA Unknown" likhta hai -> pehle 0% par atka dikhta tha
+        final m = RegExp(r'\[download\]\s+(\d+(?:\.\d+)?)%').firstMatch(line);
+        final lib = (a['p'] as num?)?.toDouble() ?? 0;
+        final p = m != null ? (double.tryParse(m.group(1)!) ?? lib) : lib;
         final stage = (a['stage'] ?? 'download').toString();
-        final sz = _parseSize((a['line'] ?? '').toString());
+        final sz = _parseSize(line);
         if (sz > 0) sizes[a['id'].toString()] = sz;
         // yt-dlp 0-100 deta hai, converter 0-100 bhi
         _progress[a['id']]?.call(p.clamp(0, 100) / 100, stage);

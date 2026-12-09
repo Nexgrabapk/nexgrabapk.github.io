@@ -179,10 +179,16 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         }
     } catch (_: Throwable) { null }
 
-    private fun base(r: YoutubeDLRequest, proxy: String?, url: String = "", alt: Boolean = false) {
-        // YouTube 403 / "bot nahi ho" par doosre player clients (purani app wala hal)
-        if (alt && Regex("youtube\\.com|youtu\\.be").containsMatchIn(url))
-            r.addOption("--extractor-args", "youtube:player_client=android_vr,tv,web_safari")
+    private fun base(r: YoutubeDLRequest, proxy: String?, url: String = "", alt: Boolean = false, dl: Boolean = false) {
+        // YouTube: dono settings EK hi --extractor-args mein (do dafa doge to doosra pehle ko mita deta hai)
+        if (Regex("youtube\\.com|youtu\\.be").containsMatchIn(url)) {
+            val ea = ArrayList<String>()
+            // 403 / "bot nahi ho" par doosre player clients (purani app wala hal)
+            if (alt) ea.add("player_client=android_vr,tv,web_safari")
+            // Download: file ko 10MB tukron mein (YouTube ka apna tareeqa) - kai tukre ek saath + asli % progress, throttle/403 nahi
+            if (dl) ea.add("formats=dashy")
+            if (ea.isNotEmpty()) r.addOption("--extractor-args", "youtube:" + ea.joinToString(";"))
+        }
         if (url.isNotEmpty()) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
         r.addOption("--no-playlist")
         r.addOption("--no-warnings")
@@ -297,7 +303,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     // Purani adhoori file rehne do - yt-dlp wahin se aage chalata hai (resume)
                     val dir = File(ctx.cacheDir, "ytdlp/$id").apply { mkdirs() }
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
-                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true)
+                    base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true, dl = true)
                     call.argument<String>("referer")?.takeIf { it.startsWith("http") }?.let { r.addOption("--referer", it) }
                     r.addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
                     r.addOption("--restrict-filenames")
@@ -305,13 +311,8 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     r.addOption("--concurrent-fragments", if (call.argument<String>("proxy").isNullOrBlank()) "8" else "4")
                     r.addOption("--newline")
                     r.addOption("--continue")
-                    val conns = (call.argument<Int>("conns") ?: 8).coerceIn(1, 16)
-                    // aria2c (IDM jaisa) - Tor/SOCKS ke saath nahi chalta, tab yt-dlp khud
-                    if (aria && conns > 1 && call.argument<String>("proxy").isNullOrBlank()) {
-                        r.addOption("--downloader", "aria2c")
-                        r.addOption("--downloader", "m3u8:native")
-                        r.addOption("--downloader-args", "aria2c:-x $conns -s $conns -k 1M --file-allocation=none")
-                    }
+                    // aria2c band: us ke saath yt-dlp koi % nahi bhejta (0% par atka dikhta tha) aur YouTube 16 connections par
+                    // raftaar gira deta / 403 deta hai. yt-dlp ka apna downloader tukre ek saath (--concurrent-fragments) laata hai.
                     if (q == "audio") {
                         r.addOption("-f", "ba/b")
                         r.addOption("-x")

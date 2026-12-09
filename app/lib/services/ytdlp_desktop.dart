@@ -98,8 +98,11 @@ class DesktopYtDlp {
     return (await out, await err);
   }
 
-  static List<String> _base(String? proxy, {bool alt = false}) => [
-        if (alt) ...['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari'],
+  static List<String> _base(String? proxy, {bool alt = false, bool dl = false}) => [
+        // YouTube: sab settings EK --extractor-args mein (doosra pehle ko mita deta hai).
+        // dl: 10MB tukre ek saath (asli % progress, YouTube throttle/403 nahi)
+        if (alt || dl)
+          ...['--extractor-args', 'youtube:${[if (alt) 'player_client=android_vr,tv,web_safari', if (dl) 'formats=dashy'].join(';')}'],
         '--no-playlist',
         '--no-warnings',
         '--no-check-certificates',
@@ -129,7 +132,7 @@ class DesktopYtDlp {
     final dir = Directory('${(await getTemporaryDirectory()).path}\\nexgrab\\$id');
     await dir.create(recursive: true);
     final args = [
-      ..._base(proxy, alt: alt),
+      ..._base(proxy, alt: alt, dl: true),
       if (referer != null) ...['--referer', referer],
       '-o', '${dir.path}\\%(title).80B.%(ext)s',
       '--restrict-filenames',
