@@ -11,6 +11,7 @@ import '../services/downloads.dart';
 import '../services/extension_export.dart';
 import '../services/settings.dart';
 import '../theme.dart';
+import '../widgets/nx_thumb.dart';
 import 'pc_shell.dart';
 
 /// IDM jaisi windows (sirf PC): download se pehle (naam / jagah), chalte hue (connections), mukammal (Open / Folder).
@@ -280,6 +281,7 @@ class _AskDialogState extends State<_AskDialog> {
         );
     return AlertDialog(
       backgroundColor: NX.card,
+      scrollable: true,
       titlePadding: const EdgeInsets.fromLTRB(22, 18, 22, 4),
       contentPadding: const EdgeInsets.fromLTRB(22, 10, 22, 4),
       title: const Row(children: [
@@ -288,8 +290,9 @@ class _AskDialogState extends State<_AskDialog> {
         Text('Download File Info', style: TextStyle(fontSize: 18)),
       ]),
       content: SizedBox(
-        width: 620,
+        width: 680,
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
@@ -339,10 +342,17 @@ class _AskDialogState extends State<_AskDialog> {
             ),
             const SizedBox(width: 18),
             SizedBox(
-              width: 120,
-              child: Column(children: [
-                const SizedBox(height: 8),
-                Icon(PcDialogs.catIcon(_cat), size: 54, color: NX.violet),
+              width: 170,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const SizedBox(height: 4),
+                // Video ki tasveer (thumbnail), na ho to category ka icon
+                if (widget.info.thumbnail.startsWith('http'))
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(width: 170, height: 96, child: NxThumb(widget.info.thumbnail)),
+                  )
+                else
+                  Icon(PcDialogs.catIcon(_cat), size: 54, color: NX.violet),
                 const SizedBox(height: 8),
                 Text(_size.isEmpty ? (widget.info.direct ? 'Size dekh raha...' : '') : _size,
                     textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: NX.muted)),

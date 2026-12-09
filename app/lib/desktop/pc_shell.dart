@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -98,15 +100,30 @@ class PcShell with WindowListener, TrayListener {
       await windowManager.setSize(_normal);
       await windowManager.center();
     }
-    await windowManager.show();
-    // Pehli dafa poori screen par (chhoti khul kar mouse se kheenchna na pare)
+    // IDM jaisa: screen ke hisab se munasib size, beech mein (na chhoti, na poori screen)
     try {
       final sz = await windowManager.getSize();
-      if (!_shownOnce || sz.width < 900 || sz.height < 600) await windowManager.maximize();
+      if (!_shownOnce || sz.width < 800 || sz.height < 520) {
+        if (await windowManager.isMaximized()) await windowManager.unmaximize();
+        await windowManager.setSize(await _goodSize());
+        await windowManager.center();
+      }
     } catch (_) {}
     _shownOnce = true;
+    await windowManager.show();
     await windowManager.focus();
     _visible = true;
+  }
+
+  /// Screen ka ~70% chorai, ~78% unchai (1100x720 se zyada nahi)
+  Future<Size> _goodSize() async {
+    try {
+      final d = await screenRetriever.getPrimaryDisplay();
+      final v = d.visibleSize ?? d.size;
+      return Size(min(1100, v.width * 0.70), min(720, v.height * 0.78));
+    } catch (_) {
+      return const Size(1000, 660);
+    }
   }
 
   Future<void> hideAll() async {
