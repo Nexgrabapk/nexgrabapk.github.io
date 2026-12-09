@@ -75,3 +75,53 @@ chrome.downloads.onCreated.addListener(async (d) => {
     await call('/file', { url: u, name: d.filename || '', referrer: d.referrer || '', cookie, ua: navigator.userAgent });
   } catch (e) {}
 });
+
+// IDM jaisa: link khulne par server video / audio bheje (Chrome download nahi karta, apne player mein chala deta hai)
+// to bhi NexGrab pakde. Misal: "Download Here" wale link (googleusercontent video-downloads waghera).
+const MEDIA_SEEN = new Map();
+chrome.webRequest.onHeadersReceived.addListener((det) => {
+  try {
+    if (det.type !== 'main_frame' || det.tabId < 0) return;
+    if (det.statusCode < 200 || det.statusCode >= 300) return;
+    const h = {};
+    for (const x of det.responseHeaders || []) h[x.name.toLowerCase()] = x.value || '';
+    const ct = (h['content-type'] || '').toLowerCase();
+    if (!/^(video|audio)\//.test(ct)) return;
+    if (/attachment/i.test(h['content-disposition'] || '')) return; // ye Chrome download hai -> upar wala onCreated pakadta hai
+    const u = det.url;
+    if (!/^https?:/.test(u) || u.startsWith('http://127.0.0.1')) return;
+    const now = Date.now();
+    if (MEDIA_SEEN.get(u) > now - 15000) return; // ek hi link dobara na bhejo
+    MEDIA_SEEN.set(u, now);
+    if (MEDIA_SEEN.size > 50) MEDIA_SEEN.delete(MEDIA_SEEN.keys().next().value);
+    let name = '';
+    const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(h['content-disposition'] || '');
+    if (m) { try { name = decodeURIComponent(m[1]); } catch (e) { name = m[1]; } }
+    if (!name) {
+      // URL ka aakhri hissa lamba code ho (jaise googleusercontent) to saaf naam: video-20261209-2105.mp4
+      let last = '';
+      try { last = decodeURIComponent(new URL(u).pathname.split('/').pop() || ''); } catch (e) {}
+      if (/\.[a-z0-9]{2,5}$/i.test(last) && last.length <= 80) name = last;
+      else {
+        const ext = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/x-matroska': '.mkv',
+          'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/webm': '.webm', 'audio/ogg': '.ogg', 'audio/wav': '.wav' }[ct.split(';')[0].trim()] || (ct.startsWith('audio') ? '.mp3' : '.mp4');
+        const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+        name = (ct.startsWith('audio') ? 'audio-' : 'video-') + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + ext;
+      }
+    }
+    handleMediaTab(det.tabId, u, name, det.initiator || '');
+  } catch (e) {}
+}, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] }, ['responseHeaders']);
+
+async function handleMediaTab(tabId, u, name, ref) {
+  try {
+    const st = await chrome.storage.local.get('catch');
+    if (st.catch === false) return;
+    if (!(await appUp())) return; // app band: Chrome hi chalaye
+    let cookie = '';
+    try { cookie = (await chrome.cookies.getAll({ url: u })).map((c) => c.name + '=' + c.value).join('; '); } catch (e) {}
+    await call('/file', { url: u, name, referrer: ref.startsWith('http') ? ref + '/' : '', cookie, ua: navigator.userAgent });
+    // Chrome ka player hatao: pichla page wapas, naya tab tha to band
+    chrome.tabs.goBack(tabId).catch(() => chrome.tabs.remove(tabId).catch(() => {}));
+  } catch (e) {}
+}
