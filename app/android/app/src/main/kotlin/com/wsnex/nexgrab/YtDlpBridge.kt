@@ -30,14 +30,62 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
     private val main = Handler(Looper.getMainLooper())
     private val pool = Executors.newCachedThreadPool()
 
+    private val ytDir get() = File(File(ctx.noBackupFilesDir, YoutubeDL.baseName), YoutubeDL.ytdlpDirName)
+
+    /** Purani yt-dlp file hata do - library sirf tab nayi lagati hai jab file na ho */
+    private fun resetYtdlp() {
+        try { ytDir.deleteRecursively() } catch (_: Throwable) {}
+        ctx.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE).edit()
+            .remove("dlpVersion").remove("dlpVersionName").apply()
+    }
+
+    private fun appVer(): Long = try {
+        val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        if (android.os.Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+    } catch (_: Throwable) { 0L }
+
+    /** yt-dlp ko GitHub se naya karo (YouTube har kuch hafte badalta hai). Fail ho to koi baat nahi. */
+    private fun autoUpdate(force: Boolean = false) {
+        val p = ctx.getSharedPreferences("nexgrab_ytdlp", Context.MODE_PRIVATE)
+        val last = p.getLong("lastUpdate", 0L)
+        if (!force && System.currentTimeMillis() - last < 2L * 24 * 3600 * 1000) return
+        pool.execute {
+            try {
+                YoutubeDL.getInstance().updateYoutubeDL(ctx, YoutubeDL.UpdateChannel.STABLE)
+                p.edit().putLong("lastUpdate", System.currentTimeMillis()).apply()
+            } catch (e: Throwable) { CrashLog.write(ctx, "yt-dlp update", e) }
+        }
+    }
+
+    /** execute + agar purani yt-dlp ki wajah se "no such option" aaye to nayi laga kar dobara */
+    private fun exec(r: YoutubeDLRequest, id: String? = null, cb: ((Float, Long, String) -> Unit)? = null) =
+        try {
+            YoutubeDL.getInstance().execute(r, id, cb)
+        } catch (e: Throwable) {
+            if ((e.message ?: "").contains("no such option")) {
+                resetYtdlp()
+                YoutubeDL.getInstance().init_ytdlp(ctx, ytDir)
+                autoUpdate(force = true)
+                YoutubeDL.getInstance().execute(r, id, cb)
+            } else throw e
+        }
+
     private fun ensure() {
         if (ready) return
         synchronized(this) {
             if (!ready) {
+                val p = ctx.getSharedPreferences("nexgrab_ytdlp", Context.MODE_PRIVATE)
+                val v = appVer()
+                if (p.getLong("appVer", -1L) != v) {
+                    // App update hui: pichle version ki yt-dlp hata kar is version wali lagao
+                    resetYtdlp()
+                    p.edit().putLong("appVer", v).putLong("lastUpdate", 0L).apply()
+                }
                 YoutubeDL.getInstance().init(ctx)
                 try { FFmpeg.getInstance().init(ctx) } catch (e: Throwable) { CrashLog.write(ctx, "ffmpeg init", e) }
                 try { Aria2c.getInstance().init(ctx); aria = true } catch (e: Throwable) { CrashLog.write(ctx, "aria2c init", e) }
                 ready = true
+                autoUpdate()
             }
         }
     }
@@ -168,7 +216,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
                     base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true)
                     r.addOption("-J")
-                    val resp = YoutubeDL.getInstance().execute(r)
+                    val resp = exec(r)
                     main.post { result.success(resp.out) }
                 } catch (e: Throwable) {
                     val msg = clean(e)
@@ -210,7 +258,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                         r.addOption("-S", "vcodec:h264,res,acodec:aac")
                         r.addOption("--merge-output-format", "mp4")
                     }
-                    val resp = YoutubeDL.getInstance().execute(r, id) { progress, eta, line ->
+                    val resp = exec(r, id) { progress, eta, line ->
                         main.post {
                             try { channel.invokeMethod("progress", mapOf("id" to id, "p" to progress.toDouble(), "eta" to eta, "line" to (line ?: ""))) } catch (_: Throwable) {}
                         }
