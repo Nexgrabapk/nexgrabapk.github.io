@@ -25,19 +25,61 @@ Future<void> main(List<String> args) async {
     exit(0); // NexGrab pehle se chal rahi thi - usi ki window khul gayi
   }
   await Downloads.I.load();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    systemNavigationBarColor: NX.bg,
-  ));
+  NX.mode.value = Settings.prefs.getString('theme') ?? 'system';
   runApp(const NexGrabApp());
 }
 
-class NexGrabApp extends StatelessWidget {
+/// Light / dark: Settings ka chunaav, ya "System" par phone / Windows ki setting
+class NexGrabApp extends StatefulWidget {
   const NexGrabApp({super.key});
 
   @override
+  State<NexGrabApp> createState() => _NexGrabAppState();
+}
+
+class _NexGrabAppState extends State<NexGrabApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NX.mode.addListener(_re);
+  }
+
+  @override
+  void dispose() {
+    NX.mode.removeListener(_re);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (NX.mode.value == 'system') _re();
+  }
+
+  void _re() {
+    if (mounted) setState(() {});
+  }
+
+  bool _isDark() {
+    final m = NX.mode.value;
+    if (m == 'light') return false;
+    if (m == 'dark') return true;
+    return WidgetsBinding.instance.platformDispatcher.platformBrightness != Brightness.light;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    NX.dark = _isDark();
+    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: NX.dark ? Brightness.light : Brightness.dark,
+      systemNavigationBarColor: NX.bg,
+      systemNavigationBarIconBrightness: NX.dark ? Brightness.light : Brightness.dark,
+    ));
     return MaterialApp(
+      // Theme badle to poori app naye rangon se dobara bane
+      key: ValueKey(NX.dark),
       title: 'NexGrab',
       debugShowCheckedModeBanner: false,
       navigatorKey: PcDialogs.navKey,
@@ -135,7 +177,7 @@ class _ShellState extends State<Shell> {
               children: [
                 const Text('Yeh error copy kar ke developer ko bhej dein:', style: TextStyle(fontSize: 13)),
                 const SizedBox(height: 6),
-                SelectableText(log!, style: const TextStyle(fontSize: 11, color: NX.muted)),
+                SelectableText(log!, style: TextStyle(fontSize: 11, color: NX.muted)),
               ],
             ),
           ),
@@ -217,7 +259,7 @@ class _ShellState extends State<Shell> {
                         const SizedBox(height: 4),
                         Text(
                           Tor.I.isOn ? 'Har link Tor se download hoga' : 'Band sites ke liye Tor on karein',
-                          style: const TextStyle(fontSize: 11, color: NX.muted),
+                          style: TextStyle(fontSize: 11, color: NX.muted),
                         ),
                         const SizedBox(height: 10),
                         SizedBox(

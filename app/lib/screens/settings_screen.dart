@@ -61,7 +61,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 selected: sel,
                 visualDensity: VisualDensity.compact,
                 selectedColor: NX.cyan.withValues(alpha: 0.22),
-                side: BorderSide(color: sel ? NX.cyan : Colors.white12),
+                side: BorderSide(color: sel ? NX.cyan : NX.line),
                 onSelected: (_) {
                   Settings.setDefaultQuality(e.key);
                   setState(() => _quality = e.key);
@@ -111,7 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() {});
                 },
               ),
-              const Text('Download chalte waqt app background mein bhi chalti rehti hai (notification).',
+              Text('Download chalte waqt app background mein bhi chalti rehti hai (notification).',
                   style: TextStyle(color: NX.muted, fontSize: 12)),
             ],
           ),
@@ -155,7 +155,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         label: Text(Tor.I.webProxy ? 'Tor test karo  •  Browser: Tor se ✓' : 'Tor test karo  •  Browser: normal'),
                       ),
                     ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(bottom: 8),
                     child: Text(
                       'Tor on ho to Browser aur saari downloads Tor se jati hain. Band sites Tor off ho tab bhi khud Tor se try hoti hain.',
@@ -177,7 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         NxCard(
           child: Row(
             children: [
-              const Icon(Icons.folder_rounded, color: NX.violet),
+              Icon(Icons.folder_rounded, color: NX.violet),
               const SizedBox(width: 10),
               Expanded(child: Text(_dir, style: const TextStyle(fontSize: 12.5))),
             ],
@@ -190,7 +190,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
+                Text(
                   'IDM jaisa: kisi bhi site par chalti video ke upar "⬇ Download" button. Resolution chunein, download yahan NexGrab mein. '
                   'Extension ki files aap ke PC par aa jayengi, phir 4 steps mein browser mein add ho jati hai.',
                   style: TextStyle(color: NX.muted, fontSize: 12.5),
@@ -269,6 +269,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
         const SizedBox(height: 10),
+        _title('Theme'),
+        NxCard(
+          padding: const EdgeInsets.all(10),
+          child: ValueListenableBuilder<String>(
+            valueListenable: NX.mode,
+            builder: (context, m, _) => SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'system', icon: Icon(Icons.brightness_auto_rounded), label: Text('System')),
+                  ButtonSegment(value: 'light', icon: Icon(Icons.light_mode_rounded), label: Text('Light')),
+                  ButtonSegment(value: 'dark', icon: Icon(Icons.dark_mode_rounded), label: Text('Dark')),
+                ],
+                selected: {m},
+                onSelectionChanged: (v) {
+                  Settings.prefs.setString('theme', v.first);
+                  NX.mode.value = v.first;
+                },
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         _title('App'),
         NxCard(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -277,16 +301,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                leading: const Icon(Icons.system_update_rounded, color: NX.cyan),
+                leading: Icon(Icons.system_update_rounded, color: NX.cyan),
                 title: const Text('Update check karo'),
                 subtitle: Text('Current version ${AppConfig.appVersion}'),
                 onTap: () => Updater.check(context),
               ),
               if (Platform.isAndroid) ...[
-                const Divider(height: 1, color: Colors.white10),
+                Divider(height: 1, color: NX.line),
                 const _YtDlpTile(),
               ],
-              const Divider(height: 1, color: Colors.white10),
+              Divider(height: 1, color: NX.line),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
@@ -335,7 +359,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (path != null) ...[
-                const Text('Folder:', style: TextStyle(color: NX.muted, fontSize: 12)),
+                Text('Folder:', style: TextStyle(color: NX.muted, fontSize: 12)),
                 SelectableText(path, style: const TextStyle(fontSize: 12.5)),
                 const SizedBox(height: 10),
               ],
@@ -344,7 +368,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Text('${i + 1}. ${steps[i]}', style: const TextStyle(fontSize: 13)),
                 ),
-              const Text('Note: yeh folder delete na karna, warna extension band ho jayegi.',
+              Text('Note: yeh folder delete na karna, warna extension band ho jayegi.',
                   style: TextStyle(color: NX.muted, fontSize: 12)),
             ],
           ),
@@ -364,7 +388,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _title(String t) => Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 5),
-        child: Text(t, style: const TextStyle(color: NX.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        child: Text(t, style: TextStyle(color: NX.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
       );
 }
 
@@ -412,7 +436,7 @@ class _YtDlpTileState extends State<_YtDlpTile> {
       dense: true,
       leading: _busy
           ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-          : const Icon(Icons.memory_rounded, color: NX.cyan),
+          : Icon(Icons.memory_rounded, color: NX.cyan),
       title: Text('yt-dlp $_v'),
       subtitle: Text(_msg.isEmpty ? 'Dabayein: abhi naya version check / update karo' : _msg),
       onTap: _update,

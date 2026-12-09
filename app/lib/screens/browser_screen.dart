@@ -379,12 +379,12 @@ class BrowserScreenState extends State<BrowserScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Text(linkUrl ?? mUrl ?? '', maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: NX.muted, fontSize: 12)),
+                  style: TextStyle(color: NX.muted, fontSize: 12)),
             ),
             if (linkUrl != null)
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.download_rounded, color: NX.cyan),
+                leading: Icon(Icons.download_rounded, color: NX.cyan),
                 title: Text(isImg ? 'Is video ko download karo' : 'Link ki video download karo',
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: isImg ? const Text('Tasveer ke peeche wali video (qualities ke saath)') : null,
@@ -400,7 +400,7 @@ class BrowserScreenState extends State<BrowserScreen> {
             if (linkUrl != null)
               ListTile(
                 dense: true,
-                leading: const Icon(Icons.tab_rounded, color: NX.cyan),
+                leading: Icon(Icons.tab_rounded, color: NX.cyan),
                 title: const Text('Naye tab mein kholo'),
                 onTap: () {
                   Navigator.pop(c);
@@ -493,12 +493,12 @@ class BrowserScreenState extends State<BrowserScreen> {
               subtitle: Text(
                 m.type == 'page' ? 'NexGrab server se (quality chun sakte hain)' : Uri.tryParse(m.url)?.host ?? '',
                 maxLines: 1,
-                style: const TextStyle(fontSize: 11, color: NX.muted),
+                style: TextStyle(fontSize: 11, color: NX.muted),
               ),
               trailing: pick
                   ? Checkbox(value: isSel, onChanged: (_) => set(() => isSel ? sel.remove(m) : sel.add(m)))
                   : IconButton(
-                      icon: const Icon(Icons.download_rounded, color: NX.cyan),
+                      icon: Icon(Icons.download_rounded, color: NX.cyan),
                       onPressed: () {
                         Navigator.pop(c);
                         _download(m);
@@ -530,7 +530,7 @@ class BrowserScreenState extends State<BrowserScreen> {
                         if (images.isNotEmpty) _head('🖼 Images'),
                         ...images.map(row),
                         if (videos.isEmpty && images.isEmpty)
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.all(14),
                             child: Text(
                                 'Is page par seedhi video file nahi mili. Upar wala "NexGrab server se" button YouTube, Instagram, TikTok waghera ke liye kaam karta hai.',
@@ -584,7 +584,7 @@ class BrowserScreenState extends State<BrowserScreen> {
 
   Widget _head(String t) => Padding(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
-        child: Text(t, style: const TextStyle(color: NX.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+        child: Text(t, style: TextStyle(color: NX.muted, fontSize: 12, fontWeight: FontWeight.w600)),
       );
 
   Widget _ph(PageMedia m) => Container(
@@ -603,14 +603,14 @@ class BrowserScreenState extends State<BrowserScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.add_rounded, color: NX.cyan),
+                leading: Icon(Icons.add_rounded, color: NX.cyan),
                 title: const Text('Naya tab'),
                 onTap: () {
                   Navigator.pop(c);
                   setState(() => _newTab(home));
                 },
               ),
-              const Divider(height: 1, color: Colors.white10),
+              Divider(height: 1, color: NX.line),
               Flexible(
                 child: ListView(
                   shrinkWrap: true,
@@ -620,10 +620,10 @@ class BrowserScreenState extends State<BrowserScreen> {
                         dense: true,
                         selected: i == _cur,
                         selectedTileColor: NX.cyan.withValues(alpha: 0.08),
-                        leading: Text('${i + 1}', style: const TextStyle(color: NX.muted)),
+                        leading: Text('${i + 1}', style: TextStyle(color: NX.muted)),
                         title: Text(_tabs[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text(_tabs[i].url, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, color: NX.muted)),
+                            style: TextStyle(fontSize: 11, color: NX.muted)),
                         trailing: IconButton(
                           icon: const Icon(Icons.close_rounded, size: 18),
                           onPressed: () {
@@ -682,7 +682,7 @@ class BrowserScreenState extends State<BrowserScreen> {
   Widget build(BuildContext context) {
     final tab = _tab;
     if (!_ok || tab == null) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text('NexGrab Browser abhi sirf Android app mein hai.\nPC par apna browser + NexGrab extension use karein.',
@@ -708,7 +708,7 @@ class BrowserScreenState extends State<BrowserScreen> {
                 ),
                 InkWell(
                   onTap: _torBusy ? null : _toggleTor,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.all(2),
                     child: Text('Band karo', style: TextStyle(fontSize: 12, color: NX.cyan)),
                   ),
@@ -805,7 +805,7 @@ class BrowserScreenState extends State<BrowserScreen> {
                 child: FloatingActionButton.extended(
                   heroTag: 'grab',
                   backgroundColor: NX.cyan,
-                  foregroundColor: Colors.black,
+                  foregroundColor: NX.onAccent,
                   onPressed: _showMedia,
                   icon: const Icon(Icons.download_rounded),
                   label: Text(n > 0 ? 'Download ($n)' : 'Download',

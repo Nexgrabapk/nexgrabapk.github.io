@@ -19,7 +19,7 @@ class DownloadsScreen extends StatelessWidget {
       builder: (context, _) {
         final items = Downloads.I.items;
         if (items.isEmpty) {
-          return const Center(
+          return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -38,7 +38,7 @@ class DownloadsScreen extends StatelessWidget {
             if (i == 0) {
               return Row(
                 children: [
-                  Text('${items.length} files', style: const TextStyle(color: NX.muted, fontSize: 12)),
+                  Text('${items.length} files', style: TextStyle(color: NX.muted, fontSize: 12)),
                   const Spacer(),
                   TextButton.icon(
                     style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
@@ -118,7 +118,7 @@ class _Tile extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                     const SizedBox(height: 2),
                     Text('${item.platform} • ${item.quality}',
-                        style: const TextStyle(color: NX.muted, fontSize: 11.5)),
+                        style: TextStyle(color: NX.muted, fontSize: 11.5)),
                     Text(status2,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
@@ -151,19 +151,19 @@ class _Tile extends StatelessWidget {
     return InkWell(borderRadius: BorderRadius.circular(14), onTap: () => PcDialogs.showProgress(item), child: card);
   }
 
-  Widget _ph() => Container(color: NX.card2, child: const Icon(Icons.movie_rounded, color: NX.muted, size: 20));
+  Widget _ph() => Container(color: NX.card2, child: Icon(Icons.movie_rounded, color: NX.muted, size: 20));
 
   Widget _actions(BuildContext context) {
     if (item.held && item.status == DlStatus.queued) {
       return Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
           tooltip: 'Shuru karo',
-          icon: const Icon(Icons.play_arrow_rounded, color: NX.green),
+          icon: Icon(Icons.play_arrow_rounded, color: NX.green),
           onPressed: () => Downloads.I.resume(item),
         ),
         IconButton(
           tooltip: 'Hatao',
-          icon: const Icon(Icons.close_rounded, color: NX.red),
+          icon: Icon(Icons.close_rounded, color: NX.red),
           onPressed: () => Downloads.I.cancel(item),
         ),
       ]);
@@ -172,12 +172,12 @@ class _Tile extends StatelessWidget {
       return Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
           tooltip: 'Pause',
-          icon: const Icon(Icons.pause_rounded, color: NX.cyan),
+          icon: Icon(Icons.pause_rounded, color: NX.cyan),
           onPressed: () => Downloads.I.pause(item),
         ),
         IconButton(
           tooltip: 'Cancel',
-          icon: const Icon(Icons.close_rounded, color: NX.red),
+          icon: Icon(Icons.close_rounded, color: NX.red),
           onPressed: () => Downloads.I.cancel(item),
         ),
       ]);
@@ -186,12 +186,12 @@ class _Tile extends StatelessWidget {
       return Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
           tooltip: 'Resume (wahin se)',
-          icon: const Icon(Icons.play_arrow_rounded, color: NX.green),
+          icon: Icon(Icons.play_arrow_rounded, color: NX.green),
           onPressed: () => Downloads.I.resume(item),
         ),
         IconButton(
           tooltip: 'Hatao',
-          icon: const Icon(Icons.delete_outline_rounded, color: NX.muted, size: 20),
+          icon: Icon(Icons.delete_outline_rounded, color: NX.muted, size: 20),
           onPressed: () => askRemove(context, [item]),
         ),
       ]);
@@ -202,19 +202,19 @@ class _Tile extends StatelessWidget {
         if (item.status == DlStatus.done)
           IconButton(
             tooltip: 'Share (WhatsApp etc.)',
-            icon: const Icon(Icons.share_rounded, color: NX.cyan, size: 20),
+            icon: Icon(Icons.share_rounded, color: NX.cyan, size: 20),
             onPressed: () => shareItem(context, item),
           ),
         if (item.status == DlStatus.done && Platform.isWindows)
           IconButton(
             tooltip: 'Folder mein dikhao',
-            icon: const Icon(Icons.folder_open_rounded, color: NX.cyan, size: 20),
+            icon: Icon(Icons.folder_open_rounded, color: NX.cyan, size: 20),
             onPressed: () => PcDialogs.openFolder(item.path),
           ),
         if (item.status == DlStatus.done)
           IconButton(
             tooltip: 'Kholo',
-            icon: const Icon(Icons.play_arrow_rounded, color: NX.green),
+            icon: Icon(Icons.play_arrow_rounded, color: NX.green),
             onPressed: () async {
               if (Platform.isWindows) return PcDialogs.open(item.path);
               final r = await OpenFilex.open(item.path);
@@ -227,11 +227,11 @@ class _Tile extends StatelessWidget {
         else
           IconButton(
             tooltip: 'Dobara',
-            icon: const Icon(Icons.refresh_rounded, color: NX.cyan),
+            icon: Icon(Icons.refresh_rounded, color: NX.cyan),
             onPressed: () => Downloads.I.retry(item),
           ),
         PopupMenuButton<String>(
-          icon: const Icon(Icons.more_vert_rounded, color: NX.muted, size: 20),
+          icon: Icon(Icons.more_vert_rounded, color: NX.muted, size: 20),
           color: NX.card2,
           onSelected: (v) {
             if (v == 'remove') askRemove(context, [item]);

@@ -227,7 +227,7 @@ class _MiniBarState extends State<MiniBar> {
                   padding: const EdgeInsets.only(left: 12),
                   child: Row(
                     children: [
-                      const Icon(Icons.download_rounded, color: NX.cyan, size: 18),
+                      Icon(Icons.download_rounded, color: NX.cyan, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(active.isEmpty ? 'NexGrab - download mukammal ✓' : 'NexGrab - ${active.length} download chal rahe',
@@ -314,14 +314,14 @@ class _MiniBarState extends State<MiniBar> {
               tooltip: 'Kholo',
               visualDensity: VisualDensity.compact,
               onPressed: () => OpenFilex.open(d.path),
-              icon: const Icon(Icons.play_circle_rounded, color: NX.green),
+              icon: Icon(Icons.play_circle_rounded, color: NX.green),
             )
           else if (d.active)
             IconButton(
               tooltip: 'Cancel',
               visualDensity: VisualDensity.compact,
               onPressed: () => Downloads.I.cancel(d),
-              icon: const Icon(Icons.close_rounded, size: 18, color: NX.muted),
+              icon: Icon(Icons.close_rounded, size: 18, color: NX.muted),
             ),
         ],
       ),

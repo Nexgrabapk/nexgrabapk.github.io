@@ -147,7 +147,7 @@ class PcDialogs {
             children: path == null
                 ? [Text(err ?? '')]
                 : [
-                    const Text('Folder yahan rakh diya (khul bhi gaya):', style: TextStyle(color: NX.muted, fontSize: 13)),
+                    Text('Folder yahan rakh diya (khul bhi gaya):', style: TextStyle(color: NX.muted, fontSize: 13)),
                     const SizedBox(height: 4),
                     SelectableText(path, style: const TextStyle(fontWeight: FontWeight.w600)),
                     const SizedBox(height: 12),
@@ -284,7 +284,7 @@ class _AskDialogState extends State<_AskDialog> {
       scrollable: true,
       titlePadding: const EdgeInsets.fromLTRB(22, 18, 22, 4),
       contentPadding: const EdgeInsets.fromLTRB(22, 10, 22, 4),
-      title: const Row(children: [
+      title: Row(children: [
         Icon(Icons.download_rounded, color: NX.cyan),
         SizedBox(width: 8),
         Text('Download File Info', style: TextStyle(fontSize: 18)),
@@ -302,7 +302,7 @@ class _AskDialogState extends State<_AskDialog> {
                   TextField(
                     controller: TextEditingController(text: widget.info.url),
                     readOnly: true,
-                    style: const TextStyle(fontSize: 13, color: NX.muted),
+                    style: TextStyle(fontSize: 13, color: NX.muted),
                     decoration: deco('URL'),
                   ),
                   const SizedBox(height: 10),
@@ -355,10 +355,10 @@ class _AskDialogState extends State<_AskDialog> {
                   Icon(PcDialogs.catIcon(_cat), size: 54, color: NX.violet),
                 const SizedBox(height: 8),
                 Text(_size.isEmpty ? (widget.info.direct ? 'Size dekh raha...' : '') : _size,
-                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: NX.muted)),
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: NX.muted)),
                 if (isVideo) ...[
                   const SizedBox(height: 6),
-                  Text(widget.q.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: NX.cyan)),
+                  Text(widget.q.label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: NX.cyan)),
                 ],
               ]),
             ),
@@ -411,7 +411,7 @@ class _ProgressDialog extends StatelessWidget {
         Widget row(String k, String v, [Color? c]) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 150, child: Text(k, style: const TextStyle(color: NX.muted, fontSize: 13))),
+                SizedBox(width: 150, child: Text(k, style: TextStyle(color: NX.muted, fontSize: 13))),
                 Expanded(child: Text(v, style: TextStyle(fontSize: 13, color: c), maxLines: 2, overflow: TextOverflow.ellipsis)),
               ]),
             );
@@ -444,7 +444,7 @@ class _ProgressDialog extends StatelessWidget {
                 ),
                 if (segs > 1) ...[
                   const SizedBox(height: 10),
-                  Text('Har connection ki progress ($segs ek saath)', style: const TextStyle(fontSize: 12, color: NX.muted)),
+                  Text('Har connection ki progress ($segs ek saath)', style: TextStyle(fontSize: 12, color: NX.muted)),
                   const SizedBox(height: 4),
                   SizedBox(
                     height: 14,
@@ -476,13 +476,13 @@ class _ProgressDialog extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                             child: Row(children: [
-                              SizedBox(width: 36, child: Text('${i + 1}', style: const TextStyle(fontSize: 12, color: NX.muted))),
+                              SizedBox(width: 36, child: Text('${i + 1}', style: TextStyle(fontSize: 12, color: NX.muted))),
                               SizedBox(width: 120, child: Text(fmtBytes(d.segGot[i]), style: const TextStyle(fontSize: 12))),
                               Text(
                                 d.segGot[i] >= d.segNeed[i]
                                     ? 'Mukammal'
                                     : (d.status == DlStatus.downloading ? 'Data aa raha hai...' : '-'),
-                                style: const TextStyle(fontSize: 12, color: NX.muted),
+                                style: TextStyle(fontSize: 12, color: NX.muted),
                               ),
                             ]),
                           ),
@@ -545,7 +545,7 @@ class _DoneDialogState extends State<_DoneDialog> {
     final d = widget.item;
     return AlertDialog(
       backgroundColor: NX.card,
-      title: const Row(children: [
+      title: Row(children: [
         Icon(Icons.check_circle_rounded, color: NX.green),
         SizedBox(width: 8),
         Text('Download complete', style: TextStyle(fontSize: 18)),
@@ -558,10 +558,10 @@ class _DoneDialogState extends State<_DoneDialog> {
           children: [
             Text('Downloaded  ${_sizeLabel(d.total)}', style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 10),
-            const Text('Address', style: TextStyle(color: NX.muted, fontSize: 12)),
+            Text('Address', style: TextStyle(color: NX.muted, fontSize: 12)),
             SelectableText(d.url, maxLines: 2, style: const TextStyle(fontSize: 13)),
             const SizedBox(height: 8),
-            const Text('File yahan save hui', style: TextStyle(color: NX.muted, fontSize: 12)),
+            Text('File yahan save hui', style: TextStyle(color: NX.muted, fontSize: 12)),
             SelectableText(d.path, style: const TextStyle(fontSize: 13)),
             CheckboxListTile(
               dense: true,

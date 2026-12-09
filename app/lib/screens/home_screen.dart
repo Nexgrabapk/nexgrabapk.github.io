@@ -111,7 +111,7 @@ class HomeScreenState extends State<HomeScreen> {
                 onSubmitted: (_) => _fetch(),
                 decoration: InputDecoration(
                   hintText: 'Video ka link yahan paste karein',
-                  prefixIcon: const Icon(Icons.link_rounded, color: NX.cyan),
+                  prefixIcon: Icon(Icons.link_rounded, color: NX.cyan),
                   suffixIcon: _ctrl.text.isEmpty
                       ? null
                       : IconButton(
@@ -154,7 +154,7 @@ class HomeScreenState extends State<HomeScreen> {
               ),
               if (_error.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Text(_error, style: const TextStyle(color: NX.red, fontSize: 13)),
+                Text(_error, style: TextStyle(color: NX.red, fontSize: 13)),
                 if (Platform.isAndroid && Accounts.forUrl(_ctrl.text) != null && _error.toLowerCase().contains('login') && !_error.contains('connected hai'))
                   Align(
                     alignment: Alignment.centerLeft,
@@ -188,7 +188,7 @@ class HomeScreenState extends State<HomeScreen> {
         ),
         if (_loading) ...[
           const SizedBox(height: 10),
-          const NxCard(
+          NxCard(
             child: Row(
               children: [
                 SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
@@ -225,7 +225,7 @@ class HomeScreenState extends State<HomeScreen> {
                 child: const Text('NexGrab',
                     style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.white, height: 1.1)),
               ),
-              const Text('Link paste karo, video grab karo',
+              Text('Link paste karo, video grab karo',
                   style: TextStyle(color: NX.muted, fontSize: 12.5)),
             ],
           ),
@@ -267,7 +267,7 @@ class HomeScreenState extends State<HomeScreen> {
                       [info.platform, info.uploader, info.duration].where((e) => e.isNotEmpty).join(' • '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: NX.muted, fontSize: 12),
+                      style: TextStyle(color: NX.muted, fontSize: 12),
                     ),
                   ],
                 ),
@@ -275,7 +275,7 @@ class HomeScreenState extends State<HomeScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          const Text('Quality', style: TextStyle(color: NX.muted, fontSize: 12)),
+          Text('Quality', style: TextStyle(color: NX.muted, fontSize: 12)),
           const SizedBox(height: 4),
           Wrap(
             spacing: 6,
@@ -287,7 +287,7 @@ class HomeScreenState extends State<HomeScreen> {
                 selected: sel,
                 visualDensity: VisualDensity.compact,
                 selectedColor: NX.cyan.withValues(alpha: 0.22),
-                side: BorderSide(color: sel ? NX.cyan : Colors.white12),
+                side: BorderSide(color: sel ? NX.cyan : NX.line),
                 onSelected: (_) => setState(() => _selected = q.id),
               );
             }).toList(),
@@ -323,12 +323,12 @@ class HomeScreenState extends State<HomeScreen> {
                         color: NX.card2,
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Text(s, style: const TextStyle(fontSize: 12, color: NX.muted)),
+                      child: Text(s, style: TextStyle(fontSize: 12, color: NX.muted)),
                     ))
                 .toList(),
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Tip: YouTube/Instagram mein Share → NexGrab chunein, link khud aa jayega. Download ke baad Share button se WhatsApp par bhejein.',
             style: TextStyle(color: NX.muted, fontSize: 12),
           ),

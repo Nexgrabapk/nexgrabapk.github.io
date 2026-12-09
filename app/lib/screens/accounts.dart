@@ -118,7 +118,7 @@ class _LoginPageState extends State<_LoginPage> {
             width: double.infinity,
             color: NX.card2,
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-            child: const Text(
+            child: Text(
               'Apna account login karein. Password sirf us site ke paas jata hai, NexGrab ke paas nahi. '
               'Login hote hi ye page khud band ho jayega.',
               style: TextStyle(fontSize: 11.5, color: NX.muted),
@@ -160,7 +160,7 @@ class _AccountsCardState extends State<AccountsCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Login / 18+ / private (jinhein aap follow karte hain) videos ke liye apna account ek dafa connect karein.',
+          Text('Login / 18+ / private (jinhein aap follow karte hain) videos ke liye apna account ek dafa connect karein.',
               style: TextStyle(fontSize: 12, color: NX.muted)),
           for (final a in nxAccounts)
             Padding(
