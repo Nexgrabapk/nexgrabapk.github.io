@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "NexGrab - Video Downloader",
   "short_name": "NexGrab",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "IDM jaisa: chalti video par Download button, resolution chuno, download NexGrab PC app mein. By WSNex.",
   "icons": {
     "16": "icons/icon16.png",
