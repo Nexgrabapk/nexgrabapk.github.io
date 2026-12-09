@@ -8,6 +8,8 @@ import 'screens/browser_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/settings_screen.dart';
+import 'config.dart';
+import 'services/bg.dart';
 import 'services/downloads.dart';
 import 'services/settings.dart';
 import 'services/updater.dart';
@@ -101,6 +103,7 @@ class _ShellState extends State<Shell> {
         if (s != null && s.isNotEmpty) _openShared(s);
       } catch (_) {}
       await _showCrash();
+      if (Platform.isAndroid) await Bg.sysCleanup(AppConfig.appVersion);
       if (mounted) Updater.check(context, silent: true);
     });
   }

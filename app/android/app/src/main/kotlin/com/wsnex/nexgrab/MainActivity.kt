@@ -123,6 +123,39 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(out); return@setMethodCallHandler
                     }
+                    // Purane update downloads (jaise 1.6.2) Download Manager se hatao, warna net aate hi khud chal parte hain
+                    "sysdlCleanup" -> {
+                        val cur = (call.argument<String>("cur") ?: "0").split(".").map { it.toIntOrNull() ?: 0 }
+                        fun newer(v: String): Boolean {
+                            val a = v.split(".").map { it.toIntOrNull() ?: 0 }
+                            for (i in 0 until maxOf(a.size, cur.size)) {
+                                val x = a.getOrElse(i) { 0 }; val y = cur.getOrElse(i) { 0 }
+                                if (x != y) return x > y
+                            }
+                            return false
+                        }
+                        var n = 0
+                        try {
+                            val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                            val rx = Regex("^NexGrab (\\S+) update$")
+                            val ids = ArrayList<Long>()
+                            dm.query(android.app.DownloadManager.Query())?.use { c ->
+                                while (c.moveToNext()) {
+                                    val t = c.getString(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE)) ?: ""
+                                    val m = rx.find(t) ?: continue
+                                    if (!newer(m.groupValues[1])) ids.add(c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_ID)))
+                                }
+                            }
+                            if (ids.isNotEmpty()) n += dm.remove(*ids.toLongArray())
+                        } catch (_: Throwable) {}
+                        try {
+                            getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.listFiles()?.forEach { f ->
+                                val m = Regex("^NexGrab-(.+)\\.apk$").find(f.name) ?: return@forEach
+                                if (!newer(m.groupValues[1]) && f.delete()) n++
+                            }
+                        } catch (_: Throwable) {}
+                        result.success(n); return@setMethodCallHandler
+                    }
                     "sysdlCancel" -> {
                         val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                         dm.remove((call.argument<Number>("id") ?: 0).toLong())

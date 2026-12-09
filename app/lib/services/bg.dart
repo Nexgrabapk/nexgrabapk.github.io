@@ -86,6 +86,13 @@ class Bg {
     return await _ch.invokeMethod<Map>('sysdlStatus', {'id': id}) ?? {};
   }
 
+  /// Is version tak ke purane update downloads + APK files hatao
+  static Future<void> sysCleanup(String cur) async {
+    try {
+      await _ch.invokeMethod('sysdlCleanup', {'cur': cur});
+    } catch (_) {}
+  }
+
   static Future<void> sysCancel(int id) async {
     try {
       await _ch.invokeMethod('sysdlCancel', {'id': id});

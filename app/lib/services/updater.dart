@@ -107,6 +107,8 @@ class Updater {
         final res = await OpenFilex.open(path, type: 'application/vnd.android.package-archive');
         if (res.type != ResultType.done && context.mounted) _snack(context, 'Install nahi khul saka: ${res.message}');
       } catch (e) {
+        // Fail hua to Download Manager se bhi hatao, warna baad mein khud dobara chal parta hai
+        if (sysId > 0) Bg.sysCancel(sysId);
         if (context.mounted && sysId >= 0) {
           Navigator.of(context, rootNavigator: true).maybePop();
           _snack(context, 'Update fail: ${e.toString().replaceFirst('Exception: ', '')}');
