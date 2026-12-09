@@ -100,6 +100,31 @@ class Bg {
   }
 
   /// Is site ka account hatao (cookies saaf)
+  /// App browser se aane wali file (WebView download): {url, name, ua, cookie, referer, size, mime}
+  static void Function(Map m)? onWebDownload;
+  static bool _hooked = false;
+
+  static Future<void> hookDownloads() async {
+    if (!Platform.isAndroid) return;
+    if (!_hooked) {
+      _hooked = true;
+      _ch.setMethodCallHandler((c) async {
+        if (c.method == 'webDownload' && c.arguments is Map) onWebDownload?.call(c.arguments as Map);
+        return null;
+      });
+    }
+    try {
+      await _ch.invokeMethod('hookDownloads');
+    } catch (_) {}
+  }
+
+  static Future<void> flushCookies() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _ch.invokeMethod('flushCookies');
+    } catch (_) {}
+  }
+
   static Future<void> clearCookies(String url) async {
     if (!Platform.isAndroid) return;
     try {

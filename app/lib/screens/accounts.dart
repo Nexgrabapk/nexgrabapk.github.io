@@ -86,6 +86,7 @@ class _LoginPageState extends State<_LoginPage> {
 
   Future<void> _check() async {
     if (_done) return;
+    await Bg.flushCookies(); // login foran save (app band / update par bhi rahe)
     if (await Accounts.connected(widget.a)) {
       _done = true;
       if (!mounted) return;

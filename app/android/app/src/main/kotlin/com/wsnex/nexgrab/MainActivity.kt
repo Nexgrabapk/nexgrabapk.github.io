@@ -58,7 +58,8 @@ class MainActivity : FlutterActivity() {
         ytCh.setMethodCallHandler { call, result -> yt.handle(call, result) }
 
         // Background downloads
-        MethodChannel(messenger, "nexgrab/bg").setMethodCallHandler { call, result ->
+        bgCh = MethodChannel(messenger, "nexgrab/bg")
+        bgCh!!.setMethodCallHandler { call, result ->
             try {
                 val i = Intent(this, KeepAliveService::class.java)
                 when (call.method) {
@@ -156,6 +157,15 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Throwable) {}
                         result.success(n); return@setMethodCallHandler
                     }
+                    // App browser ki har WebView: site jo bhi file de (bina .zip waghera wale link bhi) -> NexGrab
+                    "hookDownloads" -> {
+                        try { hookWebViews(window.decorView) } catch (_: Throwable) {}
+                        result.success(true); return@setMethodCallHandler
+                    }
+                    "flushCookies" -> {
+                        try { android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
+                        result.success(true); return@setMethodCallHandler
+                    }
                     "sysdlCancel" -> {
                         val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                         dm.remove((call.argument<Number>("id") ?: 0).toLong())
@@ -227,6 +237,32 @@ class MainActivity : FlutterActivity() {
         } catch (e: Throwable) {
             result.success(false)
         }
+    }
+
+    private var bgCh: MethodChannel? = null
+    private val hooked = java.util.WeakHashMap<android.webkit.WebView, Boolean>()
+
+    private fun hookWebViews(v: android.view.View?) {
+        when (v) {
+            is android.webkit.WebView -> if (hooked[v] != true) {
+                hooked[v] = true
+                v.setDownloadListener { url, ua, cd, mime, len ->
+                    val name = try { android.webkit.URLUtil.guessFileName(url, cd, mime) } catch (_: Throwable) { "" }
+                    val cookie = try { android.webkit.CookieManager.getInstance().getCookie(url) ?: "" } catch (_: Throwable) { "" }
+                    bgCh?.invokeMethod("webDownload", mapOf(
+                        "url" to url, "ua" to (ua ?: ""), "name" to name, "mime" to (mime ?: ""),
+                        "size" to len, "cookie" to cookie, "referer" to (v.url ?: "")))
+                }
+            }
+            is android.view.ViewGroup -> for (i in 0 until v.childCount) hookWebViews(v.getChildAt(i))
+            else -> {}
+        }
+    }
+
+    // Login cookies foran disk par (app band / update ho to accounts na niklein)
+    override fun onPause() {
+        super.onPause()
+        try { android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

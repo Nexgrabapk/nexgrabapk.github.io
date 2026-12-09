@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../services/api.dart';
+import '../services/bg.dart';
 import '../services/downloads.dart';
 import '../services/tor.dart';
 import '../theme.dart';
@@ -107,6 +108,14 @@ class BrowserScreenState extends State<BrowserScreen> {
 
   /// Tor Browser mode: alag tabs, sab Tor se, band karne par history/cookies saaf.
   bool _torMode = false;
+  // Tor tabs mein khuli sites - Tor band par sirf inki cookies saaf (accounts ki nahi)
+  final Set<String> _torHosts = {};
+  static final _keep = RegExp(r'(^|\.)(instagram\.com|facebook\.com|fbcdn\.net|threads\.net|x\.com|twitter\.com|google\.com|youtube\.com|googleusercontent\.com)$');
+
+  void _noteTorHost(String u) {
+    final h = Uri.tryParse(u)?.host ?? '';
+    if (h.isNotEmpty && !_keep.hasMatch(h)) _torHosts.add(h);
+  }
   List<_Tab> _tabs = [];
   int _cur = 0;
   List<_Tab> _otherTabs = [];
@@ -124,6 +133,18 @@ class BrowserScreenState extends State<BrowserScreen> {
   void initState() {
     super.initState();
     if (!_ok) return;
+    // Site ka koi bhi download (zip / iso / exe, bina naam wale link bhi) -> NexGrab
+    Bg.onWebDownload = (m) {
+      final url = (m['url'] ?? '').toString();
+      if (!url.startsWith('http')) return;
+      final ua = (m['ua'] ?? '').toString(), ck = (m['cookie'] ?? '').toString(), ref = (m['referer'] ?? '').toString();
+      Downloads.extraHeaders[url] = {
+        if (ua.isNotEmpty) 'User-Agent': ua,
+        if (ck.isNotEmpty) 'Cookie': ck,
+        if (ref.startsWith('http')) 'Referer': ref,
+      };
+      if (mounted) _confirm(PageMedia('file', url, (m['name'] ?? '').toString()));
+    };
     _newTab(home);
     Tor.I.addListener(_onTor);
   }
@@ -154,9 +175,11 @@ class BrowserScreenState extends State<BrowserScreen> {
       }
       _otherTabs = [];
       _otherCur = 0;
-      try {
-        await WebViewCookieManager().clearCookies();
-      } catch (_) {}
+      // Pehle yahan app ki SAARI cookies mitti thin -> Instagram/FB/X/YouTube accounts disconnect ho jate the
+      for (final h in _torHosts) {
+        await Bg.clearCookies('https://$h/');
+      }
+      _torHosts.clear();
     }
     if (_tabs.isEmpty) _newTab(home);
     if (_cur >= _tabs.length) _cur = _tabs.length - 1;
@@ -193,6 +216,8 @@ class BrowserScreenState extends State<BrowserScreen> {
       onPageFinished: (u) async {
         tab.url = u;
         tab.progress = 1;
+        if (_torMode) _noteTorHost(u);
+        Bg.hookDownloads();
         try {
           tab.title = (await c.getTitle()) ?? u;
           await c.runJavaScript(_holdJs);
@@ -203,6 +228,7 @@ class BrowserScreenState extends State<BrowserScreen> {
       onUrlChange: (ch) {
         if (ch.url != null) {
           tab.url = ch.url!;
+          if (_torMode) _noteTorHost(ch.url!);
           // Single-page sites (YouTube, Instagram): naye video par dobara scan
           c.runJavaScript(_holdJs).catchError((_) {});
           Future.delayed(const Duration(milliseconds: 1500), () => _scan(tab).then((_) => _sync(tab)));
@@ -309,7 +335,7 @@ class BrowserScreenState extends State<BrowserScreen> {
     final info = Api.directInfo(m.url,
         name: m.name.isEmpty ? null : m.name,
         thumbnail: m.thumb,
-        platform: m.type == 'image' ? 'Image' : 'Video');
+        platform: m.type == 'image' ? 'Image' : (m.type == 'file' ? 'File' : 'Video'));
     Downloads.I.start(info, info.qualities.first);
   }
 
@@ -645,6 +671,7 @@ class BrowserScreenState extends State<BrowserScreen> {
 
   @override
   void dispose() {
+    Bg.onWebDownload = null;
     if (_ok) Tor.I.removeListener(_onTor);
     _addr.dispose();
     _focus.dispose();
