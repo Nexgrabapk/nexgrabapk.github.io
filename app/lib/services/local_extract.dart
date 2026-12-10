@@ -261,7 +261,8 @@ class LocalExtract {
           id = id * BigInt.from(64) + BigInt.from(abc.indexOf(ch));
         }
         final r = await dio.get('https://www.instagram.com/api/v1/media/$id/info/',
-            options: Options(headers: {
+            options: Options(responseType: ResponseType.plain, headers: {
+              'Accept': '*/*',
               'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
               'X-IG-App-ID': '1217981644879628',
               'X-CSRFToken': csrf,
@@ -272,6 +273,14 @@ class LocalExtract {
               'Cookie': cookie,
             }));
         var body = r.data;
+        // JSON ki jagah web page = Instagram login ko nahi maan raha (session khatam / verification)
+        if (body is String && body.trimLeft().startsWith('<')) {
+          final l = body.toLowerCase();
+          lastIgError = (l.contains('challenge') || l.contains('checkpoint'))
+              ? 'Instagram verification maang raha hai. Settings > Accounts > Instagram khol kar verify karein.'
+              : 'Instagram ne login nahi maana (session khatam). Settings > Accounts > Instagram khol kar dobara login karein.';
+          throw const FormatException('html');
+        }
         if (body is String) body = jsonDecode(body);
         final items = (body is Map) ? body['items'] : null;
         if (items is List && items.isNotEmpty) {
@@ -281,7 +290,9 @@ class LocalExtract {
           lastIgError = 'jawab: ${jsonEncode(body).substring(0, min(160, jsonEncode(body).length))}';
         }
       } catch (e) {
-        if (e is DioException) {
+        if (e is FormatException && e.message == 'html') {
+          // upar saaf paigham likh diya
+        } else if (e is DioException) {
           final d = e.response?.data;
           final t = d is String ? d : (d == null ? '' : jsonEncode(d));
           lastIgError = 'HTTP ${e.response?.statusCode ?? '-'} ${t.substring(0, min(160, t.length))}';
