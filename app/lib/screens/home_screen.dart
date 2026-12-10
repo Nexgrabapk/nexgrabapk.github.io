@@ -43,7 +43,11 @@ class HomeScreenState extends State<HomeScreen> {
     setLink(t);
   }
 
+  /// Har nayi talaash ka number: purani ka jawab der se aaye to chhor do (naya link pehle)
+  int _gen = 0;
+
   Future<void> _fetch() async {
+    final g = ++_gen;
     final url = Api.extractUrl(_ctrl.text) ?? '';
     if (url.isEmpty) {
       setState(() => _error = 'Sahi link paste karein (https:// se shuru)');
@@ -57,15 +61,16 @@ class HomeScreenState extends State<HomeScreen> {
     });
     try {
       final info = await Api.fetchInfo(url);
+      if (g != _gen || !mounted) return; // naya link aa chuka - ye purana jawab hai
       final pref = Settings.defaultQuality;
       setState(() {
         _info = info;
         _selected = info.qualities.any((q) => q.id == pref) ? pref : info.qualities.first.id;
       });
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (g == _gen && mounted) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (g == _gen && mounted) setState(() => _loading = false);
     }
   }
 
@@ -118,6 +123,8 @@ class HomeScreenState extends State<HomeScreen> {
                       : IconButton(
                           icon: const Icon(Icons.close_rounded, size: 18),
                           onPressed: () => setState(() {
+                            _gen++; // chalti talaash chhor do
+                            _loading = false;
                             _ctrl.clear();
                             _info = null;
                             _error = '';
@@ -136,7 +143,7 @@ class HomeScreenState extends State<HomeScreen> {
                         side: BorderSide(color: NX.cyan.withValues(alpha: 0.5)),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
-                      onPressed: _loading ? null : _paste,
+                      onPressed: _paste, // talaash chal rahi ho tab bhi naya link de sakte hain
                       icon: const Icon(Icons.content_paste_rounded, size: 18),
                       label: const Text('Paste'),
                     ),
@@ -147,8 +154,7 @@ class HomeScreenState extends State<HomeScreen> {
                     child: NxButton(
                       label: 'Grab',
                       icon: Icons.bolt_rounded,
-                      busy: _loading,
-                      onTap: _fetch,
+                      onTap: _fetch, // dobara dabane par nayi talaash (purani chhor di jati hai)
                     ),
                   ),
                 ],

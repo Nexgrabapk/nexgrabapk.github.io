@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -148,12 +149,25 @@ class Api {
 
   static Future<VideoInfo> fetchInfo(String url) async {
     status.value = 'Video ki details nikal raha hoon...';
+    // Doosri app kholne par bhi talaash na ruke (Android background mein app jama kar deta hai)
+    Bg.hold(true);
+    try {
+      return await _fetchInfo(url);
+    } finally {
+      Bg.hold(false);
+    }
+  }
+
+  static Future<VideoInfo> _fetchInfo(String url) async {
     if (isDirect(url)) return directInfo(url);
-    // Pehle phone par khud (server ki zaroorat nahi)
-    final local = await LocalExtract.tryInfo(url);
+    final social = noTor(url); // Instagram / FB / X / YouTube: kabhi Tor nahi (account / IP ki hifazat)
+    // Pehle phone par khud (server ki zaroorat nahi). Instagram: aap ke account se.
+    if (LocalExtract.isInstagram(url)) status.value = 'Instagram se (aap ke account ke saath)...';
+    final local = await LocalExtract.tryInfo(url).timeout(const Duration(seconds: 75), onTimeout: () => null);
     if (local != null) return local;
+    final igAcc = LocalExtract.isInstagram(url) ? LocalExtract.lastIgError : '';
     // Telegram band ho to Tor se
-    if (LocalExtract.isTelegram(url) && Tor.I.supported && await Tor.I.ensure()) {
+    if (LocalExtract.isTelegram(url) && Tor.I.supported && await Tor.I.ensure(timeout: const Duration(seconds: 90))) {
       try {
         final t = await LocalExtract.telegram(url, via: Tor.I.dio());
         if (t != null) return t;
@@ -161,48 +175,24 @@ class Api {
     }
     // Phone ke andar yt-dlp (server ki zaroorat nahi) - 1000+ sites
     String? ytErr;
-    String igAcc = '';
     if (YtDlp.supported) {
       final onion = isOnion(url);
       // Tor on ho to sab Tor se (mulk mein band sites bhi khulti hain)
       final wantTor = onion || (Tor.I.isOn && !noTor(url));
       if (!wantTor) {
+        status.value = 'yt-dlp se dhoond raha hoon...';
         try {
-          return YtDlp.toInfo(url, await YtDlp.rawInfo(url));
+          return YtDlp.toInfo(url, await YtDlp.rawInfo(url).timeout(const Duration(seconds: 120)));
+        } on TimeoutException {
+          ytErr = 'Bahut der lag gayi (2 minute) - net check karein aur dobara try karein';
         } catch (e) {
           ytErr = e.toString().replaceFirst('Exception: ', '');
         }
       }
-      // Instagram: yt-dlp login maange to doosra raasta (account ke saath web API, phir public reels)
-      if (ytErr != null && LocalExtract.isInstagram(url)) {
-        final ig = await LocalExtract.instagram(url);
-        if (ig != null) return ig;
-        igAcc = LocalExtract.lastIgError;
-        // "kuch audiences / mulk ke liye nahi": Tor (doosra mulk) se BINA account dobara.
-        // Hadd: Tor 90 sec mein na chale to chhor do (pehle yahan kai minute atak jata tha)
-        if (RegExp(r"available to everyone|certain audiences|not available in your (country|region)|restricted", caseSensitive: false)
-                .hasMatch(ytErr) &&
-            Tor.I.supported) {
-          status.value = Tor.I.isOn ? 'Tor se dobara (bina account)...' : 'Tor chala raha hoon (doosre mulk se try)...';
-          if (await Tor.I.ensure(timeout: const Duration(seconds: 90))) {
-            status.value = 'Tor se dobara dhoond raha hoon (bina account)...';
-            try {
-              final t = await LocalExtract.instagram(url, via: Tor.I.dio(), useCookie: false)
-                  .timeout(const Duration(seconds: 45));
-              if (t != null) return t;
-            } catch (_) {}
-            try {
-              return YtDlp.toInfo(
-                  url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl).timeout(const Duration(seconds: 60)),
-                  viaTor: true);
-            } catch (_) {}
-          }
-          status.value = 'Aakhri koshish...';
-        }
-      }
-      // .onion, ya mulk mein band video: Tor se dobara
-      if (wantTor || (ytErr != null && YtDlp.isBlockedError(ytErr))) {
-        if (await Tor.I.ensure()) {
+      // .onion, ya mulk mein band video: Tor se dobara (social sites kabhi nahi; Tor ka intezar hadd mein)
+      if (wantTor || (ytErr != null && !social && YtDlp.isBlockedError(ytErr))) {
+        status.value = 'Tor se dobara (band site)...';
+        if (await Tor.I.ensure(timeout: Duration(seconds: onion ? 240 : 90))) {
           try {
             return YtDlp.toInfo(url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl), viaTor: true);
           } catch (e) {
@@ -214,16 +204,18 @@ class Api {
       }
     }
     // yt-dlp ka us site wala hissa toot gaya ho (site ne page badla): page khud parh kar video dhoondo
-    if (!isDirect(url) && !noTor(url)) {
+    if (!isDirect(url) && !social) {
+      status.value = 'Page khud parh raha hoon...';
       final viaTor = Tor.I.supported && (Tor.I.isOn || isOnion(url) || (ytErr != null && YtDlp.isBlockedError(ytErr)));
       try {
-        final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure() ? Tor.I.dio() : null);
+        final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure(timeout: const Duration(seconds: 90)) ? Tor.I.dio() : null);
         if (pm != null) return pm;
       } catch (_) {}
     }
     // Universal: link kisi bhi file ka ho (zip, apk, pdf, video...) to asli naam/type ke saath seedha
     final file = await _probeFile(url);
     if (file != null) return file;
+    status.value = 'Server se koshish...';
     try {
       final r = await dio.get('${Settings.server}/api/info', queryParameters: {'url': url});
       final d = r.data is Map ? r.data as Map : <String, dynamic>{};

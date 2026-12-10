@@ -168,7 +168,7 @@ class LocalExtract {
   static Future<VideoInfo?> instagram(String url, {Dio? via, bool useCookie = true}) async {
     lastIgError = '';
     final dio = via ??
-        Dio(BaseOptions(connectTimeout: const Duration(seconds: 25), receiveTimeout: const Duration(seconds: 40)));
+        Dio(BaseOptions(connectTimeout: const Duration(seconds: 12), receiveTimeout: const Duration(seconds: 20)));
     // Share wale links (instagram.com/share/...) pehle asli reel link par le jate hain
     if (url.contains('/share/')) {
       try {
@@ -250,6 +250,9 @@ class LocalExtract {
 
     // 1) Account connected ho to: wahi web API jo instagram.com browser mein khud chalata hai
     //    (usi browser pehchaan se jis se login hua - account par koi shak nahi padta)
+    if (useCookie && !cookie.contains('sessionid=')) {
+      lastIgError = 'account connected nahi mila (Instagram ki login cookie app mein nahi)';
+    }
     if (cookie.contains('sessionid=')) {
       try {
         const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';

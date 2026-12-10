@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -13,10 +14,19 @@ class Bg {
   static DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
   static String _lastKey = '';
   static Timer? _stopT;
+  static int _holds = 0, _lastActive = 0;
+
+  /// Download ke ilawa kaam (Grab par details nikalna) ke dauran bhi app ko background mein zinda rakho
+  static void hold(bool on) {
+    _holds = max(0, _holds + (on ? 1 : -1));
+    update(_lastActive, title: 'NexGrab', force: on);
+  }
 
   /// [progress] 0-100, ya -1 jab pata na ho.
-  static Future<void> update(int active, {String title = 'NexGrab', int progress = -1, bool force = false}) async {
+  static Future<void> update(int active0, {String title = 'NexGrab', int progress = -1, bool force = false}) async {
     if (!Platform.isAndroid) return;
+    _lastActive = active0;
+    final active = active0 + _holds;
     try {
       if (active > 0) {
         _stopT?.cancel();
@@ -33,9 +43,11 @@ class Bg {
             await _ch.invokeMethod('battery');
           } catch (_) {}
         }
-        final text = active == 1
+        final text = active0 == 0
+            ? 'Video ki details nikal rahi hai...'
+            : active0 == 1
             ? (progress >= 0 ? '$progress% ho gaya' : 'Download ho raha hai...')
-            : '$active downloads chal rahe hain${progress >= 0 ? ' • $progress%' : ''}';
+            : '$active0 downloads chal rahe hain${progress >= 0 ? ' • $progress%' : ''}';
         final key = '$active|$title|$progress';
         final now = DateTime.now();
         if (!force && key == _lastKey) return;
