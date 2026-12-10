@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -11,12 +12,15 @@ class Bg {
   static bool _asked = false;
   static DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
   static String _lastKey = '';
+  static Timer? _stopT;
 
   /// [progress] 0-100, ya -1 jab pata na ho.
   static Future<void> update(int active, {String title = 'NexGrab', int progress = -1, bool force = false}) async {
     if (!Platform.isAndroid) return;
     try {
       if (active > 0) {
+        _stopT?.cancel();
+        _stopT = null;
         if (!_asked) {
           _asked = true;
           try {
@@ -40,10 +44,17 @@ class Bg {
         _lastKey = key;
         await _ch.invokeMethod('start', {'text': text, 'title': title, 'progress': progress});
         _running = true;
-      } else if (_running) {
-        await _ch.invokeMethod('stop');
-        _running = false;
-        _lastKey = '';
+      } else if (_running && _stopT == null) {
+        // Foran band mat karo: retry / doosra raasta shuru hone tak ek lamha 0 hota hai. Band ho gayi to
+        // Android 12+ background se dobara shuru nahi karne deta -> app jam jati, download ruk jata.
+        _stopT = Timer(const Duration(seconds: 30), () async {
+          _stopT = null;
+          try {
+            await _ch.invokeMethod('stop');
+          } catch (_) {}
+          _running = false;
+          _lastKey = '';
+        });
       }
     } catch (_) {}
   }

@@ -147,7 +147,8 @@ class Downloads extends ChangeNotifier {
   ));
   DateTime _lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
 
-  int get activeCount => items.where((e) => e.active).length;
+  // "Download Later" wale ginti mein nahi (warna notification / service bila wajah chalti rehti)
+  int get activeCount => items.where((e) => e.active && !e.held).length;
   int get runningCount => items.where((e) => e.running).length;
 
   Future<void> load() async {
