@@ -37,6 +37,11 @@ class Accounts {
     return ok == true;
   }
 
+  /// Connected account kholo (khud band nahi hota): dekho login theek hai, verification to nahi maang raha
+  static Future<void> open(BuildContext context, NxAccount a) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => _LoginPage(a, check: true)));
+  }
+
   /// Link kis account ka hai (Grab par "connect karo" button ke liye)
   static NxAccount? forUrl(String url) {
     final h = (Uri.tryParse(url)?.host ?? '').toLowerCase();
@@ -50,7 +55,8 @@ class Accounts {
 
 class _LoginPage extends StatefulWidget {
   final NxAccount a;
-  const _LoginPage(this.a);
+  final bool check;
+  const _LoginPage(this.a, {this.check = false});
   @override
   State<_LoginPage> createState() => _LoginPageState();
 }
@@ -72,7 +78,7 @@ class _LoginPageState extends State<_LoginPage> {
         onPageFinished: (_) => _check(),
         onUrlChange: (_) => Future.delayed(const Duration(milliseconds: 800), _check),
       ))
-      ..loadRequest(Uri.parse(widget.a.login));
+      ..loadRequest(Uri.parse(widget.check ? widget.a.home : widget.a.login));
     if (Platform.isAndroid && _c.platform is AndroidWebViewController) {
       // Login ke liye third-party cookies (Instagram/Facebook ka login inhi se chalta hai)
       try {
@@ -86,6 +92,10 @@ class _LoginPageState extends State<_LoginPage> {
 
   Future<void> _check() async {
     if (_done) return;
+    if (widget.check) {
+      await Bg.flushCookies();
+      return; // sirf dekhne ke liye khola - khud band na karo
+    }
     await Bg.flushCookies(); // login foran save (app band / update par bhi rahe)
     if (await Accounts.connected(widget.a)) {
       _done = true;
@@ -101,7 +111,8 @@ class _LoginPageState extends State<_LoginPage> {
       backgroundColor: NX.bg,
       appBar: AppBar(
         backgroundColor: NX.card,
-        title: Text('${widget.a.name} connect karein', style: const TextStyle(fontSize: 16)),
+        title: Text(widget.check ? '${widget.a.name} (login check)' : '${widget.a.name} connect karein',
+            style: const TextStyle(fontSize: 16)),
         actions: [
           IconButton(onPressed: () => _c.reload(), icon: const Icon(Icons.refresh_rounded)),
           TextButton(onPressed: _check, child: const Text('Ho gaya')),
@@ -170,9 +181,16 @@ class _AccountsCardState extends State<AccountsCard> {
                   Icon(a.icon, color: NX.violet, size: 20),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      _on[a.name] == true ? '${a.name}  •  Connected ✓' : a.name,
-                      style: TextStyle(fontSize: 13.5, color: _on[a.name] == true ? NX.green : null),
+                    // Connected par tap: account khol kar dekho (login / verification)
+                    child: InkWell(
+                      onTap: _on[a.name] == true ? () => Accounts.open(context, a) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          _on[a.name] == true ? '${a.name}  •  Connected ✓  (kholo)' : a.name,
+                          style: TextStyle(fontSize: 13.5, color: _on[a.name] == true ? NX.green : null),
+                        ),
+                      ),
                     ),
                   ),
                   TextButton(
