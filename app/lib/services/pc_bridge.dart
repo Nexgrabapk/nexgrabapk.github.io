@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../desktop/pc_dialogs.dart';
+import 'extension_export.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -74,7 +75,9 @@ class PcBridge {
 
     try {
       if (r.method == 'OPTIONS') return send(204, {});
-      if (r.uri.path == '/ping') return send(200, {'ok': true, 'app': 'NexGrab', 'version': AppConfig.appVersion});
+      if (r.uri.path == '/ping') {
+        return send(200, {'ok': true, 'app': 'NexGrab', 'version': AppConfig.appVersion, 'ext': ExtensionExport.bundled});
+      }
       if (!_allowed(r)) return send(403, {'error': 'forbidden'});
       final body = r.method == 'POST' ? await utf8.decoder.bind(r).join() : '';
       final j = body.isEmpty ? <String, dynamic>{} : (jsonDecode(body) as Map).cast<String, dynamic>();

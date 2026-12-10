@@ -156,6 +156,7 @@ class Api {
     }
     // Phone ke andar yt-dlp (server ki zaroorat nahi) - 1000+ sites
     String? ytErr;
+    String igAcc = '';
     if (YtDlp.supported) {
       final onion = isOnion(url);
       // Tor on ho to sab Tor se (mulk mein band sites bhi khulti hain)
@@ -167,10 +168,24 @@ class Api {
           ytErr = e.toString().replaceFirst('Exception: ', '');
         }
       }
-      // Instagram: yt-dlp login maange to doosra raasta (public reels)
+      // Instagram: yt-dlp login maange to doosra raasta (account ke saath web API, phir public reels)
       if (ytErr != null && LocalExtract.isInstagram(url)) {
         final ig = await LocalExtract.instagram(url);
         if (ig != null) return ig;
+        igAcc = LocalExtract.lastIgError;
+        // "kuch audiences / mulk ke liye nahi": Tor (doosra mulk) se BINA account dobara
+        if (RegExp(r"available to everyone|certain audiences|not available in your (country|region)|restricted", caseSensitive: false)
+                .hasMatch(ytErr) &&
+            Tor.I.supported &&
+            await Tor.I.ensure()) {
+          try {
+            final t = await LocalExtract.instagram(url, via: Tor.I.dio(), useCookie: false);
+            if (t != null) return t;
+          } catch (_) {}
+          try {
+            return YtDlp.toInfo(url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl), viaTor: true);
+          } catch (_) {}
+        }
       }
       // .onion, ya mulk mein band video: Tor se dobara
       if (wantTor || (ytErr != null && YtDlp.isBlockedError(ytErr))) {
@@ -230,6 +245,11 @@ class Api {
           (await Bg.cookies('https://www.instagram.com/')).contains('sessionid=')) {
         throw ApiException('Account connected hai, lekin Instagram ne ye post nahi di. Shayad account private hai '
             '(jise aap follow nahi karte) ya post hata di gayi. Dobara login karne ki zaroorat nahi.');
+      }
+      if (ytErr != null && LocalExtract.isInstagram(url) &&
+          (await Bg.cookies('https://www.instagram.com/')).contains('sessionid=')) {
+        throw ApiException('$ytErr\n\nAccount ke saath bhi nahi mili (Tor se bina account bhi try kiya). '
+            'Instagram ka jawab: ${igAcc.isEmpty ? '-' : igAcc}');
       }
       if (ytErr != null) throw ApiException(ytErr);
       throw ApiException(_err(e));

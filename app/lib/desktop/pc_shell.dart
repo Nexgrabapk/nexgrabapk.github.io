@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'pc_dialogs.dart';
 import '../services/downloads.dart';
+import '../services/extension_export.dart';
 import '../services/pc_bridge.dart';
 import '../services/settings.dart';
 import '../services/tor.dart';
@@ -40,6 +41,8 @@ class PcShell with WindowListener, TrayListener {
       await PcBridge.pokeRunning();
       return false;
     }
+    // Extension ka folder naya kar do (extension khud reload ho jayegi)
+    unawaited(ExtensionExport.autoUpdate());
     await windowManager.ensureInitialized();
     windowManager.addListener(this);
     final hidden = args.contains('--hidden');

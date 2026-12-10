@@ -162,7 +162,11 @@ class LocalExtract {
   }
 
   /// Instagram (public reels/posts) login ke baghair - yt-dlp fail ho to.
-  static Future<VideoInfo?> instagram(String url, {Dio? via}) async {
+  /// Account wali koshish ka asal jawab (error mein dikhane ke liye)
+  static String lastIgError = '';
+
+  static Future<VideoInfo?> instagram(String url, {Dio? via, bool useCookie = true}) async {
+    lastIgError = '';
     final dio = via ??
         Dio(BaseOptions(connectTimeout: const Duration(seconds: 25), receiveTimeout: const Duration(seconds: 40)));
     // Share wale links (instagram.com/share/...) pehle asli reel link par le jate hain
@@ -240,7 +244,8 @@ class LocalExtract {
     }
 
     const desk = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-    final cookie = await Bg.cookies('https://www.instagram.com/');
+    // Tor par account kabhi nahi (doosre mulk se login = account par shak)
+    final cookie = useCookie ? await Bg.cookies('https://www.instagram.com/') : '';
     final csrf = RegExp(r'csrftoken=([^;]+)').firstMatch(cookie)?.group(1) ?? '';
 
     // 1) Account connected ho to: wahi web API jo instagram.com browser mein khud chalata hai
@@ -266,8 +271,21 @@ class LocalExtract {
         var body = r.data;
         if (body is String) body = jsonDecode(body);
         final items = (body is Map) ? body['items'] : null;
-        if (items is List && items.isNotEmpty) readItem(items.first);
-      } catch (_) {}
+        if (items is List && items.isNotEmpty) {
+          readItem(items.first);
+          if (qs.isEmpty) lastIgError = 'post mili magar video/photo ka link nahi';
+        } else {
+          lastIgError = 'jawab: ${jsonEncode(body).substring(0, min(160, jsonEncode(body).length))}';
+        }
+      } catch (e) {
+        if (e is DioException) {
+          final d = e.response?.data;
+          final t = d is String ? d : (d == null ? '' : jsonEncode(d));
+          lastIgError = 'HTTP ${e.response?.statusCode ?? '-'} ${t.substring(0, min(160, t.length))}';
+        } else {
+          lastIgError = '$e';
+        }
+      }
     }
 
     // 2) Web GraphQL POST (jaisa instagram.com khud karta hai)

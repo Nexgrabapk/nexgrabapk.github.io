@@ -12,6 +12,8 @@ class YtDlp {
   static const _ch = MethodChannel('nexgrab/ytdlp');
   static final Map<String, void Function(double p, String stage)> _progress = {};
   /// yt-dlp line se file ka kul size (bytes), id ke hisaab se
+  /// Har download ki aakhri yt-dlp line (UI mein haal dikhane ke liye)
+  static final Map<String, String> lines = {};
   static final Map<String, int> sizes = {};
 
   static int _parseSize(String line) {
@@ -39,6 +41,9 @@ class YtDlp {
         final p = m != null ? (double.tryParse(m.group(1)!) ?? lib) : lib;
         final stage = (a['stage'] ?? 'download').toString();
         final sz = _parseSize(line);
+        // Asal haal (0% par bhi pata chale ke kya ho raha hai): "[facebook] Extracting...", "[download] Destination..."
+        final t = line.trim();
+        if (t.isNotEmpty && m == null) lines[a['id'].toString()] = t.length > 90 ? '${t.substring(0, 90)}…' : t;
         if (sz > 0) sizes[a['id'].toString()] = sz;
         // yt-dlp 0-100 deta hai, converter 0-100 bhi
         _progress[a['id']]?.call(p.clamp(0, 100) / 100, stage);

@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../desktop/pc_dialogs.dart';
 import '../services/downloads.dart';
+import '../services/ytdlp.dart';
 import '../theme.dart';
 import '../widgets/nx_thumb.dart';
 
@@ -66,6 +67,9 @@ class _Tile extends StatelessWidget {
     final b = StringBuffer();
     if (item.parts > 1) b.write('\n⚡ ${item.parts} hisse ek saath');
     if (item.speed > 0) b.write('${item.parts > 1 ? ' • ' : '\n'}${fmtBytes(item.speed)}/s');
+    // 0% par atka lage to asal haal dikhao (kya chal raha hai)
+    final ln = YtDlp.lines[item.id];
+    if (item.active && item.isYtdlp && (item.pct ?? 0) < 0.005 && ln != null) b.write('\n$ln');
     return b.toString();
   }
 

@@ -125,3 +125,25 @@ async function handleMediaTab(tabId, u, name, ref) {
     chrome.tabs.goBack(tabId).catch(() => chrome.tabs.remove(tabId).catch(() => {}));
   } catch (e) {}
 }
+
+// Khud update: NexGrab PC app apne update par extension ke folder mein naya version rakh deti hai.
+// App batati hai ke us ke paas kaunsa version hai; naya ho to extension khud reload (folder se nayi files).
+function newer(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; }
+  return false;
+}
+async function checkUpdate() {
+  try {
+    const j = await call('/ping');
+    const mine = chrome.runtime.getManifest().version;
+    if (!j.ext || !newer(j.ext, mine)) return;
+    const st = await chrome.storage.local.get('reloadFor');
+    if (st.reloadFor === j.ext) return; // ek version ke liye sirf ek dafa (folder alag ho to baar baar reload na ho)
+    await chrome.storage.local.set({ reloadFor: j.ext });
+    chrome.runtime.reload();
+  } catch (e) {}
+}
+chrome.alarms.create('nx-update', { periodInMinutes: 15 });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'nx-update') checkUpdate(); });
+chrome.runtime.onStartup.addListener(() => setTimeout(checkUpdate, 30000));
