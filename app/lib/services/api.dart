@@ -162,10 +162,10 @@ class Api {
     if (isDirect(url)) return directInfo(url);
     final social = noTor(url); // Instagram / FB / X / YouTube: kabhi Tor nahi (account / IP ki hifazat)
     // Pehle phone par khud (server ki zaroorat nahi). Instagram: aap ke account se.
-    if (LocalExtract.isInstagram(url)) status.value = 'Instagram se (aap ke account ke saath)...';
+    if (LocalExtract.isInstagram(url)) status.value = 'Instagram se (bina login, public)...';
     final local = await LocalExtract.tryInfo(url).timeout(const Duration(seconds: 75), onTimeout: () => null);
     if (local != null) return local;
-    final igAcc = LocalExtract.isInstagram(url) ? LocalExtract.lastIgError : '';
+    var igAcc = '';
     // Telegram band ho to Tor se
     if (LocalExtract.isTelegram(url) && Tor.I.supported && await Tor.I.ensure(timeout: const Duration(seconds: 90))) {
       try {
@@ -188,6 +188,14 @@ class Api {
         } catch (e) {
           ytErr = e.toString().replaceFirst('Exception: ', '');
         }
+      }
+      // Instagram: bina login sab raaste fail -> ab aap ka account (private / pabandi wali reel).
+      // Account kam se kam istemal ho taake Instagram login khatam na kare.
+      if (ytErr != null && LocalExtract.isInstagram(url)) {
+        status.value = 'Instagram: aap ke account se (private / pabandi wali reel)...';
+        final ig = await LocalExtract.instagram(url, account: true).timeout(const Duration(seconds: 45), onTimeout: () => null);
+        if (ig != null) return ig;
+        igAcc = LocalExtract.lastIgError;
       }
       // .onion, ya mulk mein band video: Tor se dobara (social sites kabhi nahi; Tor ka intezar hadd mein)
       if (wantTor || (ytErr != null && !social && YtDlp.isBlockedError(ytErr))) {

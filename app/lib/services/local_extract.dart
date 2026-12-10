@@ -166,7 +166,8 @@ class LocalExtract {
   /// Account wali koshish ka asal jawab (error mein dikhane ke liye)
   static String lastIgError = '';
 
-  static Future<VideoInfo?> instagram(String url, {Dio? via, bool useCookie = true}) async {
+  /// [account] false = sirf bina login (public). true = sirf aap ke account se (browser ke andar).
+  static Future<VideoInfo?> instagram(String url, {Dio? via, bool account = false}) async {
     lastIgError = '';
     final dio = via ??
         Dio(BaseOptions(connectTimeout: const Duration(seconds: 12), receiveTimeout: const Duration(seconds: 20)));
@@ -246,11 +247,11 @@ class LocalExtract {
 
     const desk = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     // Tor par account kabhi nahi (doosre mulk se login = account par shak)
-    final cookie = useCookie ? await Bg.cookies('https://www.instagram.com/') : '';
+    final cookie = account ? await Bg.cookies('https://www.instagram.com/') : '';
 
     // 1) Account connected ho to: wahi web API jo instagram.com browser mein khud chalata hai
     //    (usi browser pehchaan se jis se login hua - account par koi shak nahi padta)
-    if (useCookie && !cookie.contains('sessionid=')) {
+    if (account && !cookie.contains('sessionid=')) {
       lastIgError = 'account connected nahi mila (Instagram ki login cookie app mein nahi)';
     }
     if (cookie.contains('sessionid=')) {
@@ -293,7 +294,7 @@ class LocalExtract {
     }
 
     // 2) Web GraphQL POST (jaisa instagram.com khud karta hai)
-    if (qs.isEmpty) {
+    if (qs.isEmpty && !account) {
       try {
         final r = await dio.post('https://www.instagram.com/graphql/query',
             data: {
@@ -325,7 +326,7 @@ class LocalExtract {
     }
 
     // 3) Web GraphQL GET
-    if (qs.isEmpty) {
+    if (qs.isEmpty && !account) {
       try {
         final vars = Uri.encodeQueryComponent('{"shortcode":"$code"}');
         final r = await dio.get('https://www.instagram.com/graphql/query/?doc_id=8845758582119845&variables=$vars',
@@ -341,7 +342,7 @@ class LocalExtract {
     }
 
     // 4) ?__a=1 JSON
-    if (qs.isEmpty) {
+    if (qs.isEmpty && !account) {
       try {
         final r = await dio.get('https://www.instagram.com/p/$code/?__a=1&__d=dis',
             options: Options(headers: {'User-Agent': desk, 'X-IG-App-ID': '936619743392459'}));
@@ -357,7 +358,7 @@ class LocalExtract {
     }
 
     // 5) Embed page (andar JSON double-escaped hota hai)
-    if (qs.isEmpty) {
+    if (qs.isEmpty && !account) {
       for (final path in ['embed/captioned/', 'embed/']) {
         if (qs.isNotEmpty) break;
         try {
