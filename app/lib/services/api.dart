@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import '../config.dart';
 import 'bg.dart';
 import 'local_extract.dart';
@@ -142,7 +143,11 @@ class Api {
     );
   }
 
+  /// Grab karte waqt abhi kya ho raha hai (screen par dikhane ke liye)
+  static final status = ValueNotifier<String>('');
+
   static Future<VideoInfo> fetchInfo(String url) async {
+    status.value = 'Video ki details nikal raha hoon...';
     if (isDirect(url)) return directInfo(url);
     // Pehle phone par khud (server ki zaroorat nahi)
     final local = await LocalExtract.tryInfo(url);
@@ -173,18 +178,26 @@ class Api {
         final ig = await LocalExtract.instagram(url);
         if (ig != null) return ig;
         igAcc = LocalExtract.lastIgError;
-        // "kuch audiences / mulk ke liye nahi": Tor (doosra mulk) se BINA account dobara
+        // "kuch audiences / mulk ke liye nahi": Tor (doosra mulk) se BINA account dobara.
+        // Hadd: Tor 90 sec mein na chale to chhor do (pehle yahan kai minute atak jata tha)
         if (RegExp(r"available to everyone|certain audiences|not available in your (country|region)|restricted", caseSensitive: false)
                 .hasMatch(ytErr) &&
-            Tor.I.supported &&
-            await Tor.I.ensure()) {
-          try {
-            final t = await LocalExtract.instagram(url, via: Tor.I.dio(), useCookie: false);
-            if (t != null) return t;
-          } catch (_) {}
-          try {
-            return YtDlp.toInfo(url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl), viaTor: true);
-          } catch (_) {}
+            Tor.I.supported) {
+          status.value = Tor.I.isOn ? 'Tor se dobara (bina account)...' : 'Tor chala raha hoon (doosre mulk se try)...';
+          if (await Tor.I.ensure(timeout: const Duration(seconds: 90))) {
+            status.value = 'Tor se dobara dhoond raha hoon (bina account)...';
+            try {
+              final t = await LocalExtract.instagram(url, via: Tor.I.dio(), useCookie: false)
+                  .timeout(const Duration(seconds: 45));
+              if (t != null) return t;
+            } catch (_) {}
+            try {
+              return YtDlp.toInfo(
+                  url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl).timeout(const Duration(seconds: 60)),
+                  viaTor: true);
+            } catch (_) {}
+          }
+          status.value = 'Aakhri koshish...';
         }
       }
       // .onion, ya mulk mein band video: Tor se dobara

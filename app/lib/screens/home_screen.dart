@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../desktop/pc_dialogs.dart';
 import '../services/api.dart';
+import '../services/tor.dart';
 import '../services/downloads.dart';
 import '../services/settings.dart';
 import '../theme.dart';
@@ -193,7 +194,17 @@ class HomeScreenState extends State<HomeScreen> {
               children: [
                 SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                 SizedBox(width: 10),
-                Expanded(child: Text('Video ki details nikal raha hoon...', style: TextStyle(color: NX.muted))),
+                Expanded(
+                  // Abhi kya ho raha hai (Tor chal raha ho to us ka % bhi)
+                  child: AnimatedBuilder(
+                    animation: Listenable.merge([Api.status, Tor.I]),
+                    builder: (context, _) {
+                      var t = Api.status.value.isEmpty ? 'Video ki details nikal raha hoon...' : Api.status.value;
+                      if (Tor.I.isStarting && t.contains('Tor')) t = '$t ${Tor.I.progress}%';
+                      return Text(t, style: TextStyle(color: NX.muted));
+                    },
+                  ),
+                ),
               ],
             ),
           ),
