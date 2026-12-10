@@ -7,6 +7,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'api.dart';
 import 'bg.dart';
+import 'ig_web.dart';
 import 'ytdlp.dart';
 
 /// Phone par khud video nikaalna (server ke baghair). Na ho sake to null -> server.
@@ -246,7 +247,6 @@ class LocalExtract {
     const desk = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     // Tor par account kabhi nahi (doosre mulk se login = account par shak)
     final cookie = useCookie ? await Bg.cookies('https://www.instagram.com/') : '';
-    final csrf = RegExp(r'csrftoken=([^;]+)').firstMatch(cookie)?.group(1) ?? '';
 
     // 1) Account connected ho to: wahi web API jo instagram.com browser mein khud chalata hai
     //    (usi browser pehchaan se jis se login hua - account par koi shak nahi padta)
@@ -260,45 +260,35 @@ class LocalExtract {
         for (final ch in code.substring(0, min(code.length, 11)).split('')) {
           id = id * BigInt.from(64) + BigInt.from(abc.indexOf(ch));
         }
-        final r = await dio.get('https://www.instagram.com/api/v1/media/$id/info/',
-            options: Options(responseType: ResponseType.plain, headers: {
-              'Accept': '*/*',
-              'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-              'X-IG-App-ID': '1217981644879628',
-              'X-CSRFToken': csrf,
-              'X-Requested-With': 'XMLHttpRequest',
-              'X-ASBD-ID': '129477',
-              'Referer': 'https://www.instagram.com/reel/$code/',
-              'Origin': 'https://www.instagram.com',
-              'Cookie': cookie,
-            }));
-        var body = r.data;
-        // JSON ki jagah web page = Instagram login ko nahi maan raha (session khatam / verification)
-        if (body is String && body.trimLeft().startsWith('<')) {
-          final l = body.toLowerCase();
-          lastIgError = (l.contains('challenge') || l.contains('checkpoint'))
-              ? 'Instagram verification maang raha hai. Settings > Accounts > Instagram khol kar verify karein.'
-              : 'Instagram ne login nahi maana (session khatam). Settings > Accounts > Instagram khol kar dobara login karein.';
-          throw const FormatException('html');
-        }
-        if (body is String) body = jsonDecode(body);
-        final items = (body is Map) ? body['items'] : null;
-        if (items is List && items.isNotEmpty) {
-          readItem(items.first);
-          if (qs.isEmpty) lastIgError = 'post mili magar video/photo ka link nahi';
-        } else {
-          lastIgError = 'jawab: ${jsonEncode(body).substring(0, min(160, jsonEncode(body).length))}';
+        // Browser (WebView) ke andar se - wahi jagah jahan login hua. Bahar se cookie bhejne par
+        // Instagram login khatam kar deta tha.
+        final raw = await IgWeb.mediaInfo('$id');
+        if (raw != null) {
+          final nl = raw.indexOf('\n');
+          final st = int.tryParse(nl > 0 ? raw.substring(0, nl) : '') ?? 0;
+          final text = nl > 0 ? raw.substring(nl + 1) : raw;
+          if (text.trimLeft().startsWith('<')) {
+            final l = text.toLowerCase();
+            lastIgError = (l.contains('challenge') || l.contains('checkpoint'))
+                ? 'Instagram verification maang raha hai. Settings > Accounts > Instagram khol kar verify karein.'
+                : 'Instagram ne login nahi maana (session khatam). Settings > Accounts > Instagram khol kar dobara login karein.';
+          } else {
+            dynamic body;
+            try {
+              body = jsonDecode(text);
+            } catch (_) {}
+            final items = (body is Map) ? body['items'] : null;
+            if (items is List && items.isNotEmpty) {
+              readItem(items.first);
+              if (qs.isEmpty) lastIgError = 'post mili magar video/photo ka link nahi';
+            } else {
+              final msg = (body is Map) ? (body['message'] ?? '').toString() : '';
+              lastIgError = 'HTTP $st ${msg.isNotEmpty ? msg : text.substring(0, min(140, text.length))}';
+            }
+          }
         }
       } catch (e) {
-        if (e is FormatException && e.message == 'html') {
-          // upar saaf paigham likh diya
-        } else if (e is DioException) {
-          final d = e.response?.data;
-          final t = d is String ? d : (d == null ? '' : jsonEncode(d));
-          lastIgError = 'HTTP ${e.response?.statusCode ?? '-'} ${t.substring(0, min(160, t.length))}';
-        } else {
-          lastIgError = '$e';
-        }
+        lastIgError = 'browser se jawab nahi aaya ($e)';
       }
     }
 
@@ -324,11 +314,9 @@ class LocalExtract {
               'X-ASBD-ID': '129477',
               'X-IG-App-ID': '936619743392459',
               'X-FB-Friendly-Name': 'PolarisPostActionLoadPostQueryQuery',
-              'X-CSRFToken': csrf,
               'Origin': 'https://www.instagram.com',
               'Referer': 'https://www.instagram.com/p/$code/',
               'Sec-Fetch-Site': 'same-origin',
-              if (cookie.isNotEmpty) 'Cookie': cookie,
             }));
         var body = r.data;
         if (body is String) body = jsonDecode(body);
@@ -345,7 +333,6 @@ class LocalExtract {
               'User-Agent': desk,
               'X-IG-App-ID': '936619743392459',
               'Referer': 'https://www.instagram.com/',
-              if (cookie.isNotEmpty) 'Cookie': cookie,
             }));
         var body = r.data;
         if (body is String) body = jsonDecode(body);
@@ -357,7 +344,7 @@ class LocalExtract {
     if (qs.isEmpty) {
       try {
         final r = await dio.get('https://www.instagram.com/p/$code/?__a=1&__d=dis',
-            options: Options(headers: {'User-Agent': desk, 'X-IG-App-ID': '936619743392459', if (cookie.isNotEmpty) 'Cookie': cookie}));
+            options: Options(headers: {'User-Agent': desk, 'X-IG-App-ID': '936619743392459'}));
         var body = r.data;
         if (body is String) body = jsonDecode(body);
         if (body is Map) {

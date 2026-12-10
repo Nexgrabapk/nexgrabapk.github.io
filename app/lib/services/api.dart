@@ -253,7 +253,7 @@ class Api {
       }
       if (ytErr != null && LocalExtract.isInstagram(url) &&
           (await Bg.cookies('https://www.instagram.com/')).contains('sessionid=')) {
-        throw ApiException('$ytErr\n\nAccount ke saath bhi nahi mili (Tor se bina account bhi try kiya). '
+        throw ApiException('$ytErr\n\nAccount ke saath bhi nahi mili. '
             'Instagram ka jawab: ${igAcc.isEmpty ? '-' : igAcc}');
       }
       if (ytErr != null) throw ApiException(ytErr);
