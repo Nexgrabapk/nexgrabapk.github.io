@@ -114,18 +114,20 @@ jobs:
         run: |
           T=build/windows/x64/runner/Release/tools
           mkdir -p $T
+          # Windows machine par zip kholne ka purana tool ab nahi: Python (ya 7-Zip) se kholo
+          unz() { python -c "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$1" "$2" || 7z x -y -o"$2" "$1" >/dev/null; }
           # Folder wala yt-dlp (CMD window nahi khulti)
           curl -fsSL -o ytd.zip https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_win.zip
-          unzip -q ytd.zip -d ytd
+          unz ytd.zip ytd
           Y=$(dirname "$(find ytd -name yt-dlp.exe | head -1)")
           cp -r "$Y"/. $T/
           test -d $T/_internal
           curl -sSL -o ff.zip https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip
-          unzip -q ff.zip -d ff
+          unz ff.zip ff
           cp ff/*/bin/* $T/
           # YouTube ke liye JS engine (deno) - iske baghair YouTube login / bot-check maangta hai
           curl -fsSL -o deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
-          unzip -q -o deno.zip -d $T
+          unz deno.zip $T
           test -f $T/deno.exe
           ls -la $T
       - name: Tor (PC par band sites ke liye) + bridges
