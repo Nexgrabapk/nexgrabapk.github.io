@@ -85,6 +85,12 @@ class YtDlp {
     }
   }
 
+  /// Grab ki maloomat (JSON) yaad rakho: download ise dobara istemal kare (--load-info-json).
+  /// Is se YouTube ka JavaScript challenge sirf Grab par ek dafa hal hota hai, download foran shuru.
+  static final Map<String, (String, DateTime)> _infoJson = {};
+  static final Set<String> _stopped = {}; // user ne roka/pause kiya: dobara koshish nahi
+  static String _ik(String url, String? proxy) => '$url|${proxy != null && proxy.isNotEmpty}';
+
   static Future<Map<String, dynamic>> _rawInfo(String url, {String? proxy, bool alt = false}) async {
     _wire();
     try {
@@ -95,8 +101,12 @@ class YtDlp {
       if (j is Map<String, dynamic>) {
         if (j['_type'] == 'playlist' && j['entries'] is List && (j['entries'] as List).isNotEmpty) {
           final first = (j['entries'] as List).firstWhere((e) => e is Map, orElse: () => null);
-          if (first is Map<String, dynamic>) return first;
+          if (first is Map<String, dynamic>) {
+            if (Platform.isAndroid) _infoJson[_ik(url, proxy)] = (jsonEncode(first), DateTime.now());
+            return first;
+          }
         }
+        if (Platform.isAndroid && s != null) _infoJson[_ik(url, proxy)] = (s, DateTime.now());
         return j;
       }
       throw Exception('Video ki details nahi mili');
@@ -195,13 +205,13 @@ class YtDlp {
     try {
       return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress);
     } catch (e) {
-      if (!_ytRetry(url, e) || '$e'.contains('Cancel')) rethrow;
+      if (!_ytRetry(url, e) || '$e'.contains('Cancel') || _stopped.contains(id)) rethrow;
       return _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress, alt: true);
     }
   }
 
   static Future<String> _download(String id, String url, String q,
-      {String? proxy, bool h264 = true, int conns = 8, String? referer, void Function(double p, String stage)? onProgress, bool alt = false}) async {
+      {String? proxy, bool h264 = true, int conns = 8, String? referer, void Function(double p, String stage)? onProgress, bool alt = false, bool fresh = false}) async {
     if (Platform.isWindows) {
       try {
         return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, alt: alt, referer: referer, onLine: (p, line) {
@@ -218,12 +228,21 @@ class YtDlp {
       }
     }
     _wire();
+    if (!fresh) _stopped.remove(id);
     if (onProgress != null) _progress[id] = onProgress;
+    // Pehli koshish: Grab wali taaza maloomat (45 min tak). Dobara koshish (alt) hamesha site se naye sire se.
+    final c = (alt || fresh) ? null : _infoJson.remove(_ik(url, proxy));
+    final info = (c != null && DateTime.now().difference(c.$2) < const Duration(minutes: 45)) ? c.$1 : null;
     try {
-      final p = await _ch.invokeMethod<String>('download', {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt, 'referer': referer});
+      final p = await _ch.invokeMethod<String>('download',
+          {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt, 'referer': referer, 'info': info});
       if (p == null) throw Exception('File nahi bani');
       return p;
     } on PlatformException catch (e) {
+      // Purani maloomat se na chala (link expire waghera): ek dafa site se taaza maloomat le kar
+      if (info != null && !_stopped.contains(id)) {
+        return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress, alt: alt, fresh: true);
+      }
       throw Exception(_nice(e.message ?? 'Download nahi hua'));
     } finally {
       _progress.remove(id);
@@ -268,6 +287,7 @@ class YtDlp {
       DesktopYtDlp.cancel(id);
       return;
     }
+    _stopped.add(id);
     try {
       await _ch.invokeMethod('cancel', {'id': id});
     } catch (_) {}

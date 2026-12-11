@@ -342,7 +342,12 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     val q = call.argument<String>("q") ?: "best"
                     // Purani adhoori file rehne do - yt-dlp wahin se aage chalata hai (resume)
                     val dir = File(ctx.cacheDir, "ytdlp/$id").apply { mkdirs() }
-                    val r = YoutubeDLRequest(call.argument<String>("url")!!)
+                    // Grab ki maloomat mili ho to site dobara nahi kholte (YouTube ka JS challenge dobara nahi) - foran download
+                    val info = call.argument<String>("info")
+                    val r = if (!info.isNullOrEmpty()) {
+                        val f = File(dir, "info.json"); f.writeText(info)
+                        YoutubeDLRequest(emptyList<String>()).apply { addOption("--load-info-json", f.absolutePath) }
+                    } else YoutubeDLRequest(call.argument<String>("url")!!)
                     base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true, dl = true)
                     call.argument<String>("referer")?.takeIf { it.startsWith("http") }?.let { r.addOption("--referer", it) }
                     r.addOption("-o", dir.absolutePath + "/%(title).80B.%(ext)s")
