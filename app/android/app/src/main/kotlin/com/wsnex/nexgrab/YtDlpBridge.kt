@@ -161,7 +161,10 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         } catch (e: Throwable) {
             if (broken(e)) {
                 val w = lock.writeLock()
-                val got = w.tryLock(120, java.util.concurrent.TimeUnit.SECONDS)
+                // Line mein khare ho kar intezar mat karo (warna baaqi saare downloads 0% par ruk jate hain):
+                // har 2 sec koshish, 2 minute tak
+                var got = false
+                for (k in 0 until 60) { if (w.tryLock()) { got = true; break }; Thread.sleep(2000) }
                 try {
                     resetYtdlp()
                     YoutubeDL.getInstance().init_ytdlp(ctx, ytDir)
