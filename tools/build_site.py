@@ -10,6 +10,41 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "docs")
 REL = "https://github.com/Nexgrabapk/nexgrabapk.github.io/releases/latest"
 DL = REL + "/download/"
 TODAY = datetime.date.today().isoformat()
+# App ka version (pubspec se) - Google ko batane ke liye
+try:
+    VER = next(l.split(':', 1)[1].strip().split('+')[0] for l in open(os.path.join(os.path.dirname(__file__), '..', 'app', 'pubspec.yaml')) if l.startswith('version:'))
+except Exception:
+    VER = ''
+
+SHOTS = {
+  'android-grab': ('NexGrab Android app: link paste kar ke quality ya MP3 chunein', 'Android: link paste, quality chunein', 390, 812),
+  'android-downloads': ('NexGrab Android app: ek saath kai downloads, raftaar aur Pause / Resume', 'Android: kai downloads ek saath', 390, 812),
+  'pc-main': ('NexGrab Windows PC app: IDM jaisa download manager, Tor switch aur browser extension', 'Windows: IDM jaisa download manager', 1100, 690),
+  'pc-dialog': ('NexGrab Windows: download se pehle file ka naam, folder aur quality chunein', 'Windows: naam aur folder pehle chunein', 1100, 690),
+}
+
+def fig(k, cls):
+    alt, cap, w, h = SHOTS[k]
+    return (f'<figure class="{cls}"><img src="assets/shots/{k}.webp" width="{w}" height="{h}" alt="{alt}" loading="lazy" decoding="async">'
+            f'<figcaption>{cap}</figcaption></figure>')
+
+GALLERY_HOME = ('<h2>App ki jhalak</h2><div class="shots">' + fig('android-grab', 'ph') + fig('android-downloads', 'ph')
+                + fig('pc-main', 'pcw') + '</div>')
+GALLERY_APPS = ('<h2>App ki jhalak</h2><div class="shots">' + fig('android-grab', 'ph') + fig('android-downloads', 'ph')
+                + fig('pc-main', 'pcw') + '</div><div class="shots two">' + fig('pc-dialog', 'pcw') + '</div>')
+
+def app_ld():
+    shots = [BASE + 'assets/shots/' + k + '.webp' for k in SHOTS]
+    common = {"@context": "https://schema.org", "@type": "SoftwareApplication", "applicationCategory": "MultimediaApplication",
+              "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@type": "Organization", "name": "WSNex"}}
+    a = dict(common, name="NexGrab for Android", operatingSystem="Android 7.0+", downloadUrl=DL + "NexGrab-Android.apk",
+             screenshot=shots[:2], fileSize="150MB")
+    w = dict(common, name="NexGrab for Windows", operatingSystem="Windows 10, Windows 11", downloadUrl=DL + "NexGrab-Windows-Setup.exe",
+             screenshot=shots[2:])
+    if VER:
+        a["softwareVersion"] = VER
+        w["softwareVersion"] = VER
+    return [a, w]
 
 NAV = [("index.html", "Home"), ("downloads.html", "Apps"), ("extension-guide.html", "Extension"), ("faq.html", "FAQ")]
 
@@ -50,6 +85,7 @@ PAGES = [
 </div>
 <h2>Teen qadam</h2>
 <ol class="how"><li><b>Copy</b><span>App ya site mein Share → Copy link</span></li><li><b>Paste</b><span>Upar box mein paste karein</span></li><li><b>Download</b><span>Quality ya MP3 chun kar save</span></li></ol>
+{GALLERY_HOME}
 <h2>Apps bhi hain</h2>
 {APPS}
 """, faq=[("Kya NexGrab free hai?", "Haan, bilkul free. Koi account ya login nahi chahiye."),
@@ -65,6 +101,7 @@ PAGES = [
 <ol><li>APK download kar ke kholein, "Install unknown apps" ki ijazat dein.</li><li>Install. Naya version aaye to app khud <b>Update</b> dikhati hai.</li></ol>
 <h2>Windows</h2>
 <ol><li>Setup chalayein. Windows "Unknown publisher" dikhaye to <b>More info → Run anyway</b>.</li><li>Next → Install. App tray mein chalti hai aur Chrome ke downloads pakad leti hai.</li></ol>
+{GALLERY_APPS}
 <p class="small">Sab files GitHub Releases se aati hain · <a href="{REL}">purane versions</a></p>
 """, faq=[("Install nahi ho rahi?", "Phone mein purani NexGrab ho to pehle uninstall kar ke nayi install karein."),
           ("Windows 'Unknown publisher' kyun?", "App abhi paid code-signing certificate ke baghair hai. More info → Run anyway.")]),
@@ -110,6 +147,8 @@ def page(p):
            "applicationCategory": "MultimediaApplication", "operatingSystem": "Any",
            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
            "description": p["desc"], "publisher": {"@type": "Organization", "name": "WSNex"}}]
+    if p["file"] in ("index.html", "downloads.html"):
+        ld += app_ld()
     if p["faq"]:
         ld.append({"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
             {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in p["faq"]]})
@@ -134,6 +173,9 @@ def page(p):
 <meta property="og:type" content="website"><meta property="og:site_name" content="NexGrab">
 <meta property="og:title" content="{p['title']}"><meta property="og:description" content="{p['desc']}">
 <meta property="og:url" content="{url}"><meta property="og:image" content="{BASE}assets/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="NexGrab Android aur Windows app">
+<meta property="og:locale" content="en_US"><meta name="twitter:image" content="{BASE}assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 {THEME_BOOT}
 <link rel="stylesheet" href="assets/style.css">
@@ -170,11 +212,15 @@ for f in OLD + ["download-app.html"]:
     with open(os.path.join(OUT, f), "w", encoding="utf-8") as fh:
         fh.write(redirect(f) if f != "download-app.html" else redirect(f).replace(f'url=./', 'url=downloads.html').replace(f'href="{BASE}"', f'href="{BASE}downloads.html"'))
 with open(os.path.join(OUT, "sitemap.xml"), "w") as f:
-    f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n')
+    f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+            'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n')
     for p in all_pages:
         u = BASE + ("" if p["file"] == "index.html" else p["file"])
         pr = "1.0" if p["file"] == "index.html" else ("0.3" if p["file"] == "privacy.html" else "0.7")
-        f.write(f"  <url><loc>{u}</loc><lastmod>{TODAY}</lastmod><priority>{pr}</priority></url>\n")
+        imgs = ""
+        if p["file"] in ("index.html", "downloads.html"):
+            imgs = "".join(f"<image:image><image:loc>{BASE}assets/shots/{k}.webp</image:loc></image:image>" for k in SHOTS)
+        f.write(f"  <url><loc>{u}</loc><lastmod>{TODAY}</lastmod><priority>{pr}</priority>{imgs}</url>\n")
     f.write("</urlset>\n")
 open(os.path.join(OUT, "robots.txt"), "w").write(f"User-agent: *\nAllow: /\n\nSitemap: {BASE}sitemap.xml\n")
 json.dump({"name": "NexGrab - Video Downloader", "short_name": "NexGrab", "start_url": "./", "display": "standalone",
