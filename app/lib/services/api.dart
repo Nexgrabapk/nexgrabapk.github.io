@@ -167,7 +167,7 @@ class Api {
     if (local != null) return local;
     var igAcc = '';
     // Telegram band ho to Tor se
-    if (LocalExtract.isTelegram(url) && Tor.I.supported && await Tor.I.ensure(timeout: const Duration(seconds: 90))) {
+    if (LocalExtract.isTelegram(url) && Tor.I.supported && await Tor.I.ensure(timeout: const Duration(minutes: 5))) {
       try {
         final t = await LocalExtract.telegram(url, via: Tor.I.dio());
         if (t != null) return t;
@@ -199,8 +199,9 @@ class Api {
       }
       // .onion, ya mulk mein band video: Tor se dobara (social sites kabhi nahi; Tor ka intezar hadd mein)
       if (wantTor || (ytErr != null && !social && (YtDlp.isBlockedError(ytErr) || YtDlp.maybeBlockedPage(ytErr)))) {
-        status.value = 'Tor se dobara (band site)...';
-        if (await Tor.I.ensure(timeout: Duration(seconds: onion ? 240 : 90))) {
+        status.value = 'Tor chala raha hoon (band site)...';
+        // Band site: Tor ko poora waqt do (bridges ke saath mobile data par 90 sec kam padta tha)
+        if (await Tor.I.ensure(timeout: const Duration(minutes: 5))) {
           try {
             return YtDlp.toInfo(url, await YtDlp.rawInfo(url, proxy: Tor.I.proxyUrl), viaTor: true);
           } catch (e) {
@@ -217,7 +218,7 @@ class Api {
       final viaTor = Tor.I.supported &&
           (Tor.I.isOn || isOnion(url) || (ytErr != null && (YtDlp.isBlockedError(ytErr) || YtDlp.maybeBlockedPage(ytErr))));
       try {
-        final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure(timeout: const Duration(seconds: 90)) ? Tor.I.dio() : null);
+        final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure(timeout: const Duration(minutes: 5)) ? Tor.I.dio() : null);
         if (pm != null) return pm;
       } catch (_) {}
     }
