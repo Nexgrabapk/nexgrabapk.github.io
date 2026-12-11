@@ -58,6 +58,12 @@ class YtDlp {
   }
 
   /// Mulk mein band site / connection kat gaya -> Tor se dobara
+  /// Mulk mein band site: provider asal page ki jagah apna "blocked" page deta hai -> yt-dlp ko video nahi milti
+  static bool maybeBlockedPage(String e) {
+    final l = e.toLowerCase();
+    return const ['no video formats found', 'unable to extract', 'keyerror'].any(l.contains);
+  }
+
   static bool isBlockedError(String e) {
     final l = e.toLowerCase();
     return isGeoError(e) ||

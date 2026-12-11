@@ -198,7 +198,7 @@ class Api {
         igAcc = LocalExtract.lastIgError;
       }
       // .onion, ya mulk mein band video: Tor se dobara (social sites kabhi nahi; Tor ka intezar hadd mein)
-      if (wantTor || (ytErr != null && !social && YtDlp.isBlockedError(ytErr))) {
+      if (wantTor || (ytErr != null && !social && (YtDlp.isBlockedError(ytErr) || YtDlp.maybeBlockedPage(ytErr)))) {
         status.value = 'Tor se dobara (band site)...';
         if (await Tor.I.ensure(timeout: Duration(seconds: onion ? 240 : 90))) {
           try {
@@ -214,7 +214,8 @@ class Api {
     // yt-dlp ka us site wala hissa toot gaya ho (site ne page badla): page khud parh kar video dhoondo
     if (!isDirect(url) && !social) {
       status.value = 'Page khud parh raha hoon...';
-      final viaTor = Tor.I.supported && (Tor.I.isOn || isOnion(url) || (ytErr != null && YtDlp.isBlockedError(ytErr)));
+      final viaTor = Tor.I.supported &&
+          (Tor.I.isOn || isOnion(url) || (ytErr != null && (YtDlp.isBlockedError(ytErr) || YtDlp.maybeBlockedPage(ytErr))));
       try {
         final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure(timeout: const Duration(seconds: 90)) ? Tor.I.dio() : null);
         if (pm != null) return pm;
