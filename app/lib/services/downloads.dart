@@ -73,6 +73,8 @@ class DownloadItem {
   String fileName = '';
   /// "Download Later": list mein hai magar khud shuru nahi hoga
   bool held = false;
+  /// Band site ka link ek dafa page se naya laaya ja chuka (dobara loop na ho)
+  bool linkRefreshed = false;
   /// Pause: hisse (parts) mehfooz, Resume par wahin se
   bool paused = false;
   /// Har connection ka hissa: kitna aaya / kitna chahiye (IDM ki patti)
@@ -393,14 +395,24 @@ class Downloads extends ChangeNotifier {
   }
 
   /// Queue: ek waqt mein [Settings.maxParallel] downloads.
+  /// Tor se jane wala download (band sites / .onion). Social sites kabhi Tor par nahi.
+  bool _torItem(DownloadItem e) =>
+      !Api.noTor(e.url) && (Tor.I.isOn || e.qid.startsWith('ytdlp-tor:') || Api.isOnion(e.url));
+
   void _pump() {
     final max = Settings.maxParallel;
     final now = DateTime.now();
     final waiting = items.reversed
         .where((e) => e.status == DlStatus.queued && !e.held && (e.retryAt == null || !e.retryAt!.isAfter(now)))
         .toList();
+    // Tor par ek waqt mein ek: kai downloads ek hi Tor raaste se jayein to site rok deti hai (0% par atakna)
+    var torBusy = items.any((e) => (e.status == DlStatus.preparing || e.status == DlStatus.downloading) && _torItem(e));
     for (final it in waiting) {
       if (runningCount >= max) break;
+      if (_torItem(it)) {
+        if (torBusy) continue;
+        torBusy = true;
+      }
       it.status = DlStatus.preparing;
       _run(it);
     }
@@ -626,6 +638,39 @@ class Downloads extends ChangeNotifier {
   bool _torFallback(DownloadItem item) {
     if (!Tor.I.isOn || !item.qid.startsWith(LocalExtract.directPrefix) || Api.isDirect(item.url)) return false;
     if (!YtDlp.supported || item.platform == 'Instagram' || item.platform == 'X' || item.platform == 'YouTube') return false;
+    // Pehle: page dobara parh kar NAYA link (purana link us waqt ke raaste se jura tha / expire ho gaya)
+    if (!item.linkRefreshed) {
+      item.linkRefreshed = true;
+      item.status = DlStatus.preparing;
+      item.error = '';
+      _changed();
+      () async {
+        try {
+          final pm = await LocalExtract.pageMedia(item.url, via: Tor.I.dio());
+          final qs = pm?.qualities ?? const <Quality>[];
+          Quality? q;
+          for (final x in qs) {
+            if (x.label == item.quality) q = x;
+          }
+          q ??= qs.where((x) => x.id.startsWith(LocalExtract.directPrefix)).firstOrNull;
+          if (q != null && item.status != DlStatus.cancelled) {
+            item.qid = q.id;
+            item.status = DlStatus.queued;
+            item.received = item.total = 0;
+            item.pct = null;
+            _pump();
+            return;
+          }
+        } catch (_) {}
+        if (item.status != DlStatus.cancelled) {
+          item.status = DlStatus.failed;
+          item.error = 'Site ne video ka link rok diya / purana ho gaya. Dobara Grab karein (naya link milega).';
+          _changed();
+          _save();
+        }
+      }();
+      return true;
+    }
     final q = RegExp(r'(\d{3,4})p').firstMatch(item.quality)?.group(1) ?? 'best';
     item.qid = 'ytdlp-tor:$q';
     item.status = DlStatus.queued;
@@ -732,6 +777,10 @@ class Downloads extends ChangeNotifier {
       } else if (item.status != DlStatus.cancelled) {
         item.status = DlStatus.failed;
         item.error = e.toString().replaceFirst('Exception: ', '');
+        // Band site ka yt-dlp hissa toota hua: asal baat batao (link ruk gaya), gumraah karne wala error nahi
+        if (item.qid.startsWith('ytdlp-tor:') && YtDlp.maybeBlockedPage(item.error)) {
+          item.error = 'Site ne video ka link rok diya. Dobara Grab karein (naya link milega).';
+        }
       }
       item.pct = null;
       // YouTube login/bot -> YouTube ki apni stream; Tor block -> naya raasta
