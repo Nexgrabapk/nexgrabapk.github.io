@@ -725,7 +725,7 @@ class Downloads extends ChangeNotifier {
       item.pct = 0;
       item.parts = viaTor ? 4 : 8; // yt-dlp --concurrent-fragments
       _changed();
-      final temp = await YtDlp.download(item.id, target, q, referer: direct ? item.url : null,
+      final temp = await YtDlp.download(item.id, target, q, referer: YtDlp.referers[item.url] ?? (direct ? item.url : null),
           proxy: viaTor ? (item.tries == 0 ? Tor.I.proxyUrl : Tor.I.proxyFor('${item.id}-${item.tries}')) : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
         last = DateTime.now();
         item.pct = p;

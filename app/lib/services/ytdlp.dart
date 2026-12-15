@@ -90,6 +90,8 @@ class YtDlp {
   /// Grab ki maloomat (JSON) yaad rakho: download ise dobara istemal kare (--load-info-json).
   /// Is se YouTube ka JavaScript challenge sirf Grab par ek dafa hal hota hai, download foran shuru.
   static final Map<String, (String, DateTime)> _infoJson = {};
+  /// Stream ka referer (extension ne jis player se pakdi) - download bhi isi ke saath
+  static final Map<String, String> referers = {};
   static final Set<String> _stopped = {}; // user ne roka/pause kiya: dobara koshish nahi
   static String _ik(String url, String? proxy) => '$url|${proxy != null && proxy.isNotEmpty}';
 

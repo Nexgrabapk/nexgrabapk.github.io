@@ -115,9 +115,9 @@ class DesktopYtDlp {
         '--add-header', 'Accept-Language:en-US,en;q=0.9',
       ];
 
-  static Future<String> info(String url, {String? proxy, bool alt = false}) async {
+  static Future<String> info(String url, {String? proxy, bool alt = false, String? referer}) async {
     await binDir();
-    final (out, err) = await _run([..._base(proxy, alt: alt), '-J', url]);
+    final (out, err) = await _run([..._base(proxy, alt: alt), if (referer != null) ...['--referer', referer], '-J', url]);
     final s = out.trim();
     if (s.startsWith('{')) return s;
     final e = err.split('\n').where((l) => l.contains('ERROR')).join(' ').replaceAll('ERROR: ', '').trim();

@@ -5,6 +5,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../services/bg.dart';
+import '../services/settings.dart';
 import '../theme.dart';
 
 /// Login wali sites: user apna account ek dafa NexGrab mein connect kare,
@@ -26,9 +27,26 @@ const nxAccounts = [
 ];
 
 class Accounts {
-  static Future<bool> connected(NxAccount a) async => (await Bg.cookies(a.home)).contains(a.cookie);
+  // Doosri sites jahan user ne khud login kiya (sirf site ka naam; password / cookie yahan nahi)
+  static List<String> get sites => Settings.prefs.getStringList('loginSites') ?? const [];
+  static List<NxAccount> get others => [for (final h in sites) site(h)];
+  static NxAccount site(String host) => NxAccount(host, 'https://$host/', 'https://$host/', '', Icons.public_rounded);
 
-  static Future<void> disconnect(NxAccount a) => Bg.clearCookies(a.home);
+  static Future<bool> connected(NxAccount a) async =>
+      a.cookie.isEmpty ? sites.contains(a.name) : (await Bg.cookies(a.home)).contains(a.cookie);
+
+  static Future<void> disconnect(NxAccount a) async {
+    await Bg.clearCookies(a.home);
+    if (a.cookie.isEmpty) await Settings.prefs.setStringList('loginSites', [...sites]..remove(a.name));
+  }
+
+  /// Kisi bhi doosri site ka login (jab site ne khud private / login kaha)
+  static NxAccount? otherFor(String url) {
+    if (forUrl(url) != null) return null;
+    final h = (Uri.tryParse(url)?.host ?? '').toLowerCase().replaceFirst(RegExp(r'^(www|m)\.'), '');
+    if (h.isEmpty || h == 'x.com' || h.contains('twitter.com')) return null; // X: kabhi account nahi
+    return site(h);
+  }
 
   /// Login screen kholo. true = connect ho gaya.
   static Future<bool> connect(BuildContext context, NxAccount a) async {
@@ -89,8 +107,21 @@ class _LoginPageState extends State<_LoginPage> {
     }
   }
 
-  Future<void> _check() async {
+  Future<void> _check({bool manual = false}) async {
     if (_done) return;
+    if (widget.a.cookie.isEmpty) {
+      // Doosri site: login ka pata khud nahi chalta - user "Ho gaya" dabaye
+      await Bg.flushCookies();
+      if (!manual || widget.check) return;
+      _done = true;
+      final s = [...Accounts.sites];
+      if (!s.contains(widget.a.name)) s.add(widget.a.name);
+      await Settings.prefs.setStringList('loginSites', s);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${widget.a.name} connect ho gaya ✓')));
+      Navigator.of(context).pop(true);
+      return;
+    }
     if (widget.check) {
       await Bg.flushCookies();
       return; // sirf dekhne ke liye khola - khud band na karo
@@ -114,7 +145,7 @@ class _LoginPageState extends State<_LoginPage> {
             style: const TextStyle(fontSize: 16)),
         actions: [
           IconButton(onPressed: () => _c.reload(), icon: const Icon(Icons.refresh_rounded)),
-          TextButton(onPressed: _check, child: const Text('Ho gaya')),
+          TextButton(onPressed: () => _check(manual: true), child: const Text('Ho gaya')),
         ],
         bottom: _p < 1
             ? PreferredSize(
@@ -129,8 +160,11 @@ class _LoginPageState extends State<_LoginPage> {
             color: NX.card2,
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
             child: Text(
-              'Apna account login karein. Password sirf us site ke paas jata hai, NexGrab ke paas nahi. '
-              'Login hote hi ye page khud band ho jayega.',
+              widget.a.cookie.isEmpty
+                  ? 'Apna account login karein, phir upar "Ho gaya" dabayein. Password sirf us site ke paas jata hai, '
+                      'NexGrab ke paas nahi. Account sirf is site ki private videos par istemal hoga.'
+                  : 'Apna account login karein. Password sirf us site ke paas jata hai, NexGrab ke paas nahi. '
+                      'Login hote hi ye page khud band ho jayega.',
               style: TextStyle(fontSize: 11.5, color: NX.muted),
             ),
           ),
@@ -158,7 +192,7 @@ class _AccountsCardState extends State<AccountsCard> {
   }
 
   Future<void> _load() async {
-    for (final a in nxAccounts) {
+    for (final a in [...nxAccounts, ...Accounts.others]) {
       _on[a.name] = await Accounts.connected(a);
     }
     if (mounted) setState(() {});
@@ -172,7 +206,7 @@ class _AccountsCardState extends State<AccountsCard> {
         children: [
           Text('Login / 18+ / private (jinhein aap follow karte hain) videos ke liye apna account ek dafa connect karein.',
               style: TextStyle(fontSize: 12, color: NX.muted)),
-          for (final a in nxAccounts)
+          for (final a in [...nxAccounts, ...Accounts.others])
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Row(

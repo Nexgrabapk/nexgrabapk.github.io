@@ -2,12 +2,21 @@
 const APP = 'http://127.0.0.1:47811';
 const SITE = 'https://nexgrabapk.github.io/?url=';
 
-async function call(path, body) {
-  const r = await fetch(APP + path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'X-NexGrab': '1' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+async function call(path, body, ms) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms || 30000);
+  let r;
+  try {
+    r = await fetch(APP + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'X-NexGrab': '1' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ac.signal,
+    });
+  } catch (e) {
+    if (ac.signal.aborted) throw new Error('Bahut der lag gayi. Video ko thora chala kar dobara Download dabayein.');
+    throw e;
+  } finally { clearTimeout(t); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
   return j;
@@ -33,7 +42,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     try {
       if (msg.type === 'ping') return reply({ ok: await appUp() });
-      if (msg.type === 'info') return reply({ ok: true, data: await call('/info', { url: msg.url, src: msg.src, title: msg.title }) });
+      if (msg.type === 'info') {
+        // Player ne jo stream (m3u8 / mp4) chalayi woh bhi saath bhejo: anime waghera sites ke doosre servers
+        // (embed players) par yt-dlp page na pehchane to NexGrab wohi stream utaar leta hai (IDM jaisa)
+        const tabId = sender.tab ? sender.tab.id : -1;
+        let origin = '';
+        try { origin = new URL(msg.url).origin; } catch (e) {}
+        const all = MEDIA.get(tabId) || [];
+        const mine = all.filter((m) => m.ref.startsWith(origin));
+        const media = (mine.length ? mine : all).slice(-6).reverse();
+        return reply({ ok: true, data: await call('/info', { url: msg.url, src: msg.src, title: msg.title, media }, 110000) });
+      }
       if (msg.type === 'dl') return reply({ ok: true, data: await call('/download', { token: msg.token, qid: msg.qid }) });
       if (msg.type === 'grab') {
         if (await appUp()) { await call('/grab', { url: msg.url }); return reply({ ok: true }); }
@@ -147,3 +166,27 @@ async function checkUpdate() {
 chrome.alarms.create('nx-update', { periodInMinutes: 15 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'nx-update') checkUpdate(); });
 chrome.runtime.onStartup.addListener(() => setTimeout(checkUpdate, 30000));
+
+// IDM jaisa stream pakadna: har tab mein player jo m3u8 / mpd / mp4 mangwata hai, yaad rakho (sirf link, koi data nahi)
+const MEDIA = new Map(); // tabId -> [{u, ref, t}]
+const STREAM = /\.(m3u8|mpd)(\?|$)/i;
+chrome.webRequest.onHeadersReceived.addListener((det) => {
+  try {
+    if (det.tabId < 0 || det.statusCode < 200 || det.statusCode >= 300) return;
+    const u = det.url;
+    if (!/^https?:/.test(u) || u.startsWith('http://127.0.0.1')) return;
+    let ct = '';
+    for (const x of det.responseHeaders || []) if (x.name.toLowerCase() === 'content-type') ct = (x.value || '').toLowerCase();
+    const isStream = STREAM.test(u) || /mpegurl|dash\+xml/.test(ct);
+    const isMp4 = det.type === 'media' && /^video\//.test(ct) && !/\.(ts|m4s)(\?|$)/i.test(u);
+    if (!isStream && !isMp4) return;
+    const list = MEDIA.get(det.tabId) || [];
+    const base = u.split('?')[0];
+    if (list.some((m) => m.u.split('?')[0] === base)) return;
+    list.push({ u, ref: det.initiator ? det.initiator + '/' : '', t: Date.now(), k: isStream ? 'hls' : 'mp4' });
+    if (list.length > 20) list.shift();
+    MEDIA.set(det.tabId, list);
+  } catch (e) {}
+}, { urls: ['http://*/*', 'https://*/*'], types: ['xmlhttprequest', 'media', 'other'] }, ['responseHeaders']);
+chrome.tabs.onUpdated.addListener((id, ch) => { if (ch.url) MEDIA.delete(id); });
+chrome.tabs.onRemoved.addListener((id) => MEDIA.delete(id));

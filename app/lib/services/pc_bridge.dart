@@ -7,6 +7,8 @@ import 'dart:io';
 import '../config.dart';
 import 'api.dart';
 import 'downloads.dart';
+import 'ytdlp.dart';
+import 'ytdlp_desktop.dart';
 
 /// PC app ke andar chhota sa local server (sirf 127.0.0.1) - browser extension isi se baat karti hai.
 /// IDM ki tarah: extension video ka link bhejti hai, app qualities batati hai, user chunta hai, download app mein.
@@ -24,6 +26,27 @@ class PcBridge {
 
   /// Extension se naya download shuru hua -> chhoti download bar dikhao
   static void Function(DownloadItem item)? onDownload;
+
+  /// Extension ki pakdi hui streams se qualities. Referer = jis player (server) ne stream mangwayi.
+  static Future<VideoInfo?> _fromMedia(List<Map> media, String title) async {
+    for (final m in media.where((m) => m['k'] == 'hls').take(2)) {
+      final u = '${m['u']}', ref = '${m['ref'] ?? ''}';
+      try {
+        if (ref.startsWith('http')) YtDlp.referers[u] = ref;
+        final raw = jsonDecode(await DesktopYtDlp.info(u, referer: ref.startsWith('http') ? ref : null)
+            .timeout(const Duration(seconds: 40))) as Map<String, dynamic>;
+        if (title.isNotEmpty) raw['title'] = title;
+        final i = YtDlp.toInfo(u, raw);
+        if (i.qualities.isNotEmpty) return i;
+      } catch (_) {}
+    }
+    for (final m in media.where((m) => m['k'] == 'mp4').take(1)) {
+      final u = '${m['u']}', ref = '${m['ref'] ?? ''}';
+      if (ref.startsWith('http')) Downloads.extraHeaders[u] = {'Referer': ref};
+      return Api.directInfo(u, name: title.isEmpty ? null : title);
+    }
+    return null;
+  }
 
   /// true = server chal gaya. false = port pehle se kisi aur NexGrab ke paas (app pehle se khuli hai)
   static Future<bool> start() async {
@@ -108,16 +131,30 @@ class PcBridge {
         case '/info':
           final url = (j['url'] ?? '').toString();
           if (!url.startsWith('http')) return send(400, {'error': 'Link sahi nahi'});
-          VideoInfo info;
+          VideoInfo? info;
+          final media = (j['media'] is List ? j['media'] as List : const []).whereType<Map>().toList();
+          final title = (j['title'] ?? '').toString();
+          Object? err;
           try {
-            info = await Api.fetchInfo(url);
+            // Player ki stream pakdi gayi ho to page par zyada intezar nahi (anime waghera ke embed servers)
+            info = await Api.fetchInfo(url).timeout(Duration(seconds: media.isEmpty ? 95 : 40));
+          } on TimeoutException {
+            err = 'Is page se video nahi mili (bahut der lagi)';
           } catch (e) {
+            err = e;
+          }
+          // IDM jaisa: player ne jo stream chalayi (m3u8 / mp4), wohi utaaro
+          info ??= await _fromMedia(media, title);
+          if (info == null) {
             // Page se nahi nikli magar video ka seedha link (mp4) mila ho to wohi
             final src = (j['src'] ?? '').toString();
             if (src.startsWith('http')) {
-              info = Api.directInfo(src, name: (j['title'] ?? '').toString());
+              info = Api.directInfo(src, name: title);
             } else {
-              return send(422, {'error': e.toString().replaceFirst('Exception: ', '').replaceFirst('ApiException: ', '')});
+              return send(422, {
+                'error': '${err ?? 'Video nahi mili'}'.replaceFirst('Exception: ', '').replaceFirst('ApiException: ', '') +
+                    (media.isEmpty ? '. Video ko chala (play) kar ke dobara Download dabayein.' : '')
+              });
             }
           }
           final token = DateTime.now().microsecondsSinceEpoch.toString();

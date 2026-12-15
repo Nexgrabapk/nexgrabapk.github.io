@@ -175,6 +175,19 @@ class HomeScreenState extends State<HomeScreen> {
                       label: Text('Private video? ${Accounts.forUrl(_ctrl.text)!.name} account (zaroori nahi)'),
                     ),
                   ),
+                // Doosri site ne khud login / private kaha: sirf usi site ka login (zaroorat par)
+                if (Platform.isAndroid && Accounts.otherFor(_ctrl.text) != null && _error.toLowerCase().contains('login'))
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () async {
+                        if (await Accounts.connect(context, Accounts.otherFor(_ctrl.text)!)) _fetch();
+                      },
+                      icon: const Icon(Icons.key_rounded, size: 18),
+                      label: Text('${Accounts.otherFor(_ctrl.text)!.name} par login karein (sirf is site ke liye)'),
+                    ),
+                  ),
                 if (Api.extractUrl(_ctrl.text) != null)
                   Align(
                     alignment: Alignment.centerLeft,

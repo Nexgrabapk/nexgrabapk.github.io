@@ -47,7 +47,7 @@
     const v = cur;
     const src = v && v.currentSrc && /^https?:/.test(v.currentSrc) ? v.currentSrc : '';
     const body = openPanel('<div class="nxg-msg">Resolutions dhoondh raha hai…</div>');
-    const r = await send({ type: 'info', url: pageUrl(), src, title: document.title });
+    const r = await send({ type: 'info', url: pageUrl(), src, title: (window.top === window ? document.title : '') });
     if (!r.ok) {
       body.innerHTML = r.off
         ? '<div class="nxg-msg">NexGrab PC app band hai.<br>Start menu se <b>NexGrab</b> kholein, phir dobara dabayein.</div>'
