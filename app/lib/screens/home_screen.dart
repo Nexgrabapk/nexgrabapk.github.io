@@ -172,7 +172,7 @@ class HomeScreenState extends State<HomeScreen> {
                         if (await Accounts.connect(context, a)) _fetch();
                       },
                       icon: const Icon(Icons.login_rounded, size: 18),
-                      label: Text('${Accounts.forUrl(_ctrl.text)!.name} account connect karo'),
+                      label: Text('Private video? ${Accounts.forUrl(_ctrl.text)!.name} account (zaroori nahi)'),
                     ),
                   ),
                 if (Api.extractUrl(_ctrl.text) != null)

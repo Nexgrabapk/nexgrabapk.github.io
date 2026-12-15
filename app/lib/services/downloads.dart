@@ -448,9 +448,9 @@ class Downloads extends ChangeNotifier {
       final dio = _dioFor(url);
       final pg = Uri.tryParse(item.url);
       final hdr = <String, String>{
-        ...?extraHeaders[url],
         if (local) 'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
         if (local && pg != null && pg.hasScheme) 'Referer': '${pg.scheme}://${pg.host}/',
+        ...?extraHeaders[url], // site ki apni zaroorat (jaise TikTok) sab se upar
       };
       String fallbackExt = qid == 'audio' ? '.mp3' : '.mp4';
       if (local) {

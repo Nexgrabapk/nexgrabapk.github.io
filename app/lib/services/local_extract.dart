@@ -8,6 +8,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'api.dart';
 import 'bg.dart';
 import 'ig_web.dart';
+import 'tk_web.dart';
 import 'ytdlp.dart';
 
 /// Phone par khud video nikaalna (server ke baghair). Na ho sake to null -> server.
@@ -43,6 +44,8 @@ class LocalExtract {
       // Instagram Tor ko rokta hai - isliye Tor on ho tab bhi pehle seedha
       if (isInstagram(url)) return await instagram(url);
       if (isTelegram(url)) return await telegram(url);
+      // TikTok: app ke andar ka browser (bina login) - phone ka yt-dlp TikTok par 'login karo' page pata tha
+      if (TkWeb.isTikTok(url)) return await TkWeb.info(url);
     } on ApiException {
       rethrow;
     } catch (_) {}
