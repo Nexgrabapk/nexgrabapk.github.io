@@ -72,8 +72,8 @@ class YtDlp {
   }
 
   static bool _ytRetry(String url, Object e) =>
-      RegExp(r'youtube\.com|youtu\.be').hasMatch(url) &&
-      RegExp(r'403|forbidden|sign in|bot|login|cookies|po.?token|fragment|unable to continue|HTTP Error|giving up|File nahi bani', caseSensitive: false).hasMatch('$e');
+      // YouTube: pehli (tez, bina challenge) koshish kisi bhi wajah se na chale to doosri koshish
+      RegExp(r'youtube\.com|youtu\.be').hasMatch(url);
 
   /// YouTube 403 / bot-check: doosre YouTube player clients se ek dafa dobara (purani app wala hal)
   static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {

@@ -182,9 +182,11 @@ class Api {
       if (!wantTor) {
         status.value = 'yt-dlp se dhoond raha hoon...';
         try {
-          return YtDlp.toInfo(url, await YtDlp.rawInfo(url).timeout(const Duration(seconds: 120)));
+          // YouTube: doosri koshish (challenge wali) phone par lambi ho sakti hai - us ko poora waqt
+          final yt = RegExp(r'youtube\.com|youtu\.be').hasMatch(url);
+          return YtDlp.toInfo(url, await YtDlp.rawInfo(url).timeout(Duration(seconds: yt ? 240 : 120)));
         } on TimeoutException {
-          ytErr = 'Bahut der lag gayi (2 minute) - net check karein aur dobara try karein';
+          ytErr = 'Bahut der lag gayi - net check karein aur dobara try karein';
         } catch (e) {
           ytErr = e.toString().replaceFirst('Exception: ', '');
         }

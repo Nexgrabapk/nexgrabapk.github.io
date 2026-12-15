@@ -19,7 +19,6 @@ const nxAccounts = [
   NxAccount('Instagram', 'https://www.instagram.com/', 'https://www.instagram.com/accounts/login/', 'sessionid=',
       Icons.camera_alt_rounded),
   NxAccount('Facebook', 'https://www.facebook.com/', 'https://m.facebook.com/login/', 'c_user=', Icons.facebook_rounded),
-  NxAccount('X (Twitter)', 'https://x.com/', 'https://x.com/i/flow/login', 'auth_token=', Icons.alternate_email_rounded),
   // YouTube "bot nahi ho / login" maange to apne Google account se
   NxAccount('YouTube', 'https://www.youtube.com/',
       'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F', 'SAPISID=',
@@ -47,8 +46,8 @@ class Accounts {
     final h = (Uri.tryParse(url)?.host ?? '').toLowerCase();
     if (h.contains('instagram.com')) return nxAccounts[0];
     if (h.contains('facebook.com') || h.contains('fb.watch')) return nxAccounts[1];
-    if (h == 'x.com' || h.endsWith('.x.com') || h.contains('twitter.com')) return nxAccounts[2];
-    if (h.contains('youtube.com') || h == 'youtu.be') return nxAccounts[3];
+    // X / Twitter: login ki zaroorat nahi (public posts bina account)
+    if (h.contains('youtube.com') || h == 'youtu.be') return nxAccounts[2];
     return null;
   }
 }

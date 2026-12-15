@@ -208,6 +208,8 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         val host = android.net.Uri.parse(url).host ?: ""
         // Instagram: account ki hifazat - login wala kaam sirf app ka apna browser-jaisa raasta karta hai
         if (host.contains("instagram.com")) return null
+        // X / Twitter: kabhi account nahi (public posts bina login chalti hain; app ki requests se account ban hota tha)
+        if (host == "x.com" || host.endsWith(".x.com") || host.contains("twitter.com") || host.contains("twimg.com")) return null
         val raw = android.webkit.CookieManager.getInstance().getCookie(url) ?: ""
         if (host.isEmpty() || raw.isBlank()) null else {
             val dom = "." + host.removePrefix("www.").removePrefix("m.")
@@ -222,14 +224,12 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
 
     private fun base(r: YoutubeDLRequest, proxy: String?, url: String = "", alt: Boolean = false, dl: Boolean = false) {
         // YouTube: dono settings EK hi --extractor-args mein (do dafa doge to doosra pehle ko mita deta hai)
-        if (Regex("youtube\\.com|youtu\\.be").containsMatchIn(url)) {
-            val ea = ArrayList<String>()
-            // 403 / "bot nahi ho" par doosre player clients (purani app wala hal)
-            if (alt) ea.add("player_client=android_vr,tv,web_safari")
-            // (formats=dashy hataya: phone par YouTube ne pehla tukra hi nahi diya - "fragment 1 not found")
-            if (ea.isNotEmpty()) r.addOption("--extractor-args", "youtube:" + ea.joinToString(";"))
-        }
-        if (url.isNotEmpty()) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
+        val yt = Regex("youtube\\.com|youtu\\.be").containsMatchIn(url)
+        // YouTube pehli koshish: "visionos" client - JavaScript challenge nahi (phone par 1-3 min bachte hain),
+        // PO token nahi, account cookies nahi (cookies se yt-dlp sirf challenge wale clients chalata hai).
+        // Na chale (403 / login / 18+) to doosri koshish: yt-dlp ke apne default clients + account.
+        if (yt && !alt) r.addOption("--extractor-args", "youtube:player_client=visionos")
+        if (url.isNotEmpty() && (!yt || alt)) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
         r.addOption("--no-playlist")
         r.addOption("--no-warnings")
         r.addOption("--no-check-certificates")
