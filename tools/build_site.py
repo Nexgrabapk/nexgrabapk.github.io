@@ -68,14 +68,14 @@ TOOL = """<div class="tool" id="tool">
 
 APPS = f"""<div class="apps">
 <a class="app" href="{DL}NexGrab-Android.apk"><span class="ai">📱</span><span><b>Android app</b><small>Phone par 1000+ sites, Tor, ek saath kai downloads</small></span></a>
-<a class="app" href="{DL}NexGrab-Windows-Setup.exe"><span class="ai">💻</span><span><b>Windows PC</b><small>IDM jaisa: naam, folder, Pause / Resume</small></span></a>
+<a class="app" href="idm-alternative.html"><span class="ai">💻</span><span><b>Windows PC</b><small>IDM jaisa: naam, folder, Pause / Resume</small></span></a>
 <a class="app" href="extension-guide.html"><span class="ai">🧩</span><span><b>Chrome / Edge</b><small>Video par seedha Download button</small></span></a>
 </div>"""
 
 PAGES = [
  dict(file="index.html", h1="Koi bhi video, <em>ek link</em> se",
-  title="NexGrab - Free Video Downloader for YouTube, Instagram, TikTok, Facebook and more",
-  desc="Paste any video link and download it in HD or as MP3. One box for YouTube, Instagram, TikTok, Facebook, X and 1000+ sites. Free, no login.",
+  title="NexGrab - Free Video Downloader and IDM Alternative for Android and PC",
+  desc="Paste any video link and download it in HD or as MP3. Free IDM-style download manager for Android and Windows: YouTube, Instagram, TikTok, Facebook, X and 1000+ sites. No login.",
   sub="Link paste karein, quality chunein, download. Na sign-up, na alag alag page.",
   tool=True, body=f"""
 <div class="feats">
@@ -94,7 +94,7 @@ PAGES = [
           ("Mobile par chalta hai?", "Haan, kisi bhi browser mein. Android ke liye app bhi hai.")]),
  dict(file="downloads.html", h1="NexGrab <em>apps</em>",
   title="Download NexGrab - Android APK, Windows PC App and Browser Extension",
-  desc="Get NexGrab free: Android APK, Windows PC app with an IDM-style download manager, and the Chrome / Edge extension.",
+  desc="Get NexGrab free: Android APK, Windows PC app with an IDM-style download manager (free IDM alternative), and the Chrome / Edge extension.",
   sub="Phone, PC aur browser, teeno free.", tool=False, body=f"""
 {APPS}
 <h2>Android</h2>
@@ -127,6 +127,40 @@ PAGES = [
    ("Private videos?", "Website par private / login wali videos nahi. Android app mein apna account connect kar ke ho sakti hain."),
    ("Copyright?", "Sirf apni ya ijazat wali videos download karein. Doosron ka content dobara upload ya bechna mana hai.")]),
 ]
+
+IDM = dict(file="idm-alternative.html", h1="Free <em>IDM alternative</em>",
+  title="Free IDM Alternative for Android and Windows - NexGrab Download Manager",
+  desc="Looking for IDM for Android or a free Internet Download Manager alternative? NexGrab catches downloads from Chrome and Edge, lets you rename, pick a folder, pause and resume - free on Windows and Android.",
+  sub="IDM jaisa download manager, PC aur Android dono par, bilkul free.", tool=False, body=f"""
+<p><b>IDM (Internet Download Manager)</b> sirf Windows par chalta hai aur paid hai. NexGrab wohi aasani free deta hai, aur Android par bhi.
+NexGrab is a free download manager that works like IDM: it catches downloads from your browser, asks where to save them and keeps them resumable.</p>
+<h2>IDM jaisi cheezein</h2>
+<div class="feats f2">
+<div><b>📥 Browser se pakad</b><span>Chrome / Edge ke downloads khud NexGrab mein</span></div>
+<div><b>✏️ Naam aur folder</b><span>Download se pehle poochta hai, IDM ki tarah</span></div>
+<div><b>⏯ Pause / Resume</b><span>Net toote to wahin se aage</span></div>
+<div><b>⬇ Video par button</b><span>Extension se har video par Download</span></div>
+<div><b>📦 Har file</b><span>Video, MP3, zip, apk, pdf, sab</span></div>
+<div><b>📱 Android bhi</b><span>Phone par bhi wohi download manager</span></div>
+</div>
+<h2>NexGrab vs IDM</h2>
+<table class="cmp"><thead><tr><th></th><th>NexGrab</th><th>IDM</th></tr></thead><tbody>
+<tr><td>Qeemat / Price</td><td>Free</td><td>Paid (trial ke baad)</td></tr>
+<tr><td>Windows</td><td>✔</td><td>✔</td></tr>
+<tr><td>Android</td><td>✔</td><td>✘</td></tr>
+<tr><td>Chrome / Edge extension</td><td>✔</td><td>✔</td></tr>
+<tr><td>Pause / Resume</td><td>✔</td><td>✔</td></tr>
+<tr><td>YouTube, Instagram, TikTok, 1000+ sites</td><td>✔</td><td>Kuch sites</td></tr>
+<tr><td>Tor / .onion links</td><td>✔</td><td>✘</td></tr>
+</tbody></table>
+<h2>Download karein</h2>
+{APPS}
+{GALLERY_APPS}
+<p class="small">IDM / Internet Download Manager Tonec Inc. ka trademark hai. NexGrab (WSNex) ka IDM se koi taluq nahi; yahan sirf muqabla dikhaya gaya hai.</p>
+""", faq=[("Is NexGrab a free alternative to IDM?", "Haan. NexGrab Windows aur Android dono par free hai, koi trial ya serial key nahi."),
+          ("IDM for Android hai?", "IDM ka Android app nahi. NexGrab ka Android app phone par wohi kaam karta hai: link paste, quality chunein, background mein download."),
+          ("Chrome ke downloads NexGrab mein kaise?", "PC app install kar ke extension lagayein (Extension page). Phir Chrome ka har download NexGrab poochta hai, IDM ki tarah."),
+          ("Download toot jaye to?", "Pause / Resume se wahin se aage chalta hai, shuru se nahi.")])
 
 PRIVACY = dict(file="privacy.html", h1="Privacy aur <em>shartein</em>", title="NexGrab Privacy Policy and Terms",
   desc="NexGrab privacy policy and terms of use.", sub="", tool=False, faq=[], body="""
@@ -191,7 +225,7 @@ def page(p):
 {p['body']}
 {faq_block}
 </main>
-<footer><div class="wrap">NexGrab · WSNex · <a href="downloads.html">Apps</a> · <a href="extension-guide.html">Extension</a> · <a href="faq.html">FAQ</a> · <a href="privacy.html">Privacy</a><br><span>NexGrab koi video store nahi karta. Sirf apne haq wala content download karein.</span></div></footer>
+<footer><div class="wrap">NexGrab · WSNex · <a href="downloads.html">Apps</a> · <a href="idm-alternative.html">IDM alternative</a> · <a href="extension-guide.html">Extension</a> · <a href="faq.html">FAQ</a> · <a href="privacy.html">Privacy</a><br><span>NexGrab koi video store nahi karta. Sirf apne haq wala content download karein.</span></div></footer>
 <script src="assets/app.js" defer></script>
 </body>
 </html>
@@ -204,7 +238,7 @@ def redirect(f):
             f'<meta http-equiv="refresh" content="0;url=./"></head><body><a href="./">NexGrab</a></body></html>')
 
 
-all_pages = PAGES + [PRIVACY]
+all_pages = PAGES + [IDM, PRIVACY]
 for p in all_pages:
     with open(os.path.join(OUT, p["file"]), "w", encoding="utf-8") as f:
         f.write(page(p))

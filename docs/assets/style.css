@@ -104,3 +104,8 @@ footer span{font-size:12px}
   .feats,.how,.apps{grid-template-columns:1fr}
   .shots{grid-template-columns:1fr 1fr}.shots .pcw{grid-column:1/-1}
 }
+.cmp{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cmp th,.cmp td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left}
+.cmp th:not(:first-child),.cmp td:not(:first-child){text-align:center;width:22%}
+.cmp tr:last-child td{border-bottom:0}.cmp th{color:var(--muted);font-weight:600}
+@media (max-width:640px){.feats.f2{grid-template-columns:1fr 1fr}.feats.f2 div{padding:8px 10px}}
