@@ -229,7 +229,9 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         // PO token nahi, account cookies nahi (cookies se yt-dlp sirf challenge wale clients chalata hai).
         // Na chale (403 / login / 18+) to doosri koshish: yt-dlp ke apne default clients + account.
         if (yt && !alt) r.addOption("--extractor-args", "youtube:player_client=visionos")
-        if (url.isNotEmpty() && (!yt || alt)) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
+        // Har site: pehli koshish BILKUL bina login. Account sirf doosri koshish mein, jab site ne khud kaha ke
+        // video private / login wali hai (Dart _retry). Public video par aap ka account kabhi istemal nahi hota.
+        if (url.isNotEmpty() && alt) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
         r.addOption("--no-playlist")
         r.addOption("--no-warnings")
         r.addOption("--no-check-certificates")

@@ -73,7 +73,9 @@ class YtDlp {
 
   static bool _ytRetry(String url, Object e) =>
       // YouTube: pehli (tez, bina challenge) koshish kisi bhi wajah se na chale to doosri koshish
-      RegExp(r'youtube\.com|youtu\.be').hasMatch(url);
+      RegExp(r'youtube\.com|youtu\.be').hasMatch(url) ||
+      // Baqi sites: sirf jab site ne khud login / private kaha - tab aap ka account (agar app ke browser mein login ho)
+      (Platform.isAndroid && RegExp(r'log ?in|sign in|private|cookies|authenticat|permission', caseSensitive: false).hasMatch('$e'));
 
   /// YouTube 403 / bot-check: doosre YouTube player clients se ek dafa dobara (purani app wala hal)
   static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {
