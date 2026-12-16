@@ -595,12 +595,53 @@ class LocalExtract {
   /// Doosra raasta: fxtwitter API (sensitive / naye posts jahan syndication na chale)
   static Future<VideoInfo?> _fx(String id, String url, Dio dio) async {
     String? onlyLink;
-    final res = await _fxInner(id, url, dio, (l) => onlyLink = l);
+    final res = await _fxInner(id, url, dio, (l) => onlyLink = l) ?? await _vx(id, url, dio);
     if (res == null && onlyLink != null) {
       throw ApiException('Is X post mein koi video ya photo nahi hai. Video wala hissa sirf ek bahar ka link hai '
           '($onlyLink), jo X ki video nahi. Aise links aksar spam / dhoka hote hain, ehtiyat karein.');
     }
     return res;
+  }
+
+  /// Teesra bina-login raasta: vxtwitter (fxtwitter jaisa, alag server)
+  static Future<VideoInfo?> _vx(String id, String url, Dio dio) async {
+    try {
+      final r = await dio.get('https://api.vxtwitter.com/Twitter/status/$id');
+      final t = r.data is Map ? r.data as Map : null;
+      final media = t?['media_extended'];
+      if (t == null || media is! List) return null;
+      final qs = <Quality>[];
+      var thumb = '';
+      var v = 0, ph = 0;
+      for (final m in media.whereType<Map>()) {
+        final u = (m['url'] ?? '').toString();
+        if (!u.startsWith('http')) continue;
+        final type = (m['type'] ?? '').toString();
+        if (thumb.isEmpty) thumb = (m['thumbnail_url'] ?? '').toString();
+        if (type == 'video' || type == 'gif') {
+          final sz = m['size'] is Map ? m['size'] as Map : const {};
+          final w = (sz['width'] ?? 0) as num, h = (sz['height'] ?? 0) as num;
+          qs.add(Quality('${directPrefix}mp4|$u',
+              '${type == 'gif' ? 'GIF' : 'Video'} ${++v} - ${(w > 0 && h > 0) ? '${min(w, h).round()}p' : 'MP4'} (phone)'));
+        } else if (type == 'image') {
+          qs.add(Quality('$directPrefix${u.toLowerCase().contains('.png') ? 'png' : 'jpg'}|$u', 'Photo ${++ph} (original)'));
+        }
+      }
+      if (qs.isEmpty) return null;
+      var text = (t['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
+      if (text.length > 80) text = text.substring(0, 80);
+      return VideoInfo(
+        url: url,
+        title: text.isEmpty ? 'X post $id' : text,
+        thumbnail: thumb,
+        uploader: (t['user_name'] ?? '').toString(),
+        duration: '',
+        platform: 'X / Twitter',
+        qualities: qs,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<VideoInfo?> _fxInner(String id, String url, Dio dio, void Function(String) linkOnly) async {

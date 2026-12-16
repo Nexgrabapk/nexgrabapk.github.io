@@ -139,6 +139,10 @@ class YtDlp {
     if (l.contains('not a bot') || l.contains('confirm you')) {
       return 'YouTube ne thori der ke liye rok diya (ek hi net se bahut requests). 2-3 minute baad dobara Grab karein.$tail';
     }
+    if (l.contains('[twitter]') && l.contains('no video could be found')) {
+      return 'X ne is post ki video bina account nahi di. Aksar ye 18+ (sensitive) post hoti hai: X aisi media sirf '
+          'login walon ko dikhata hai. Public post ho to thori der baad dobara try karein.$tail';
+    }
     if (l.contains('unsupported url')) return 'Is link mein video nahi mili (site support nahi ya page par video nahi).';
     if (l.contains('private') || l.contains('login') || l.contains('cookies') || l.contains('sign in')) {
       return 'Site ne yeh video bina login nahi di. Aam public video ke liye login ki zaroorat nahi hoti; yeh video private, '

@@ -712,7 +712,8 @@ class Downloads extends ChangeNotifier {
     var last = DateTime.now();
     var stalled = false;
     final dog = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (item.status == DlStatus.downloading && DateTime.now().difference(last) > const Duration(minutes: 3)) {
+      // H.264 convert (100% ke baad) lamba chal sakta hai - us dauran net wali nigrani nahi
+      if (item.status == DlStatus.downloading && item.stage != 'convert' && DateTime.now().difference(last) > const Duration(minutes: 3)) {
         stalled = true;
         YtDlp.cancel(item.id);
       }

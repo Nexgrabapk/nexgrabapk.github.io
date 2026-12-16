@@ -150,6 +150,12 @@ class _ShellState extends State<Shell> {
       } catch (_) {}
       await _showCrash();
       if (Platform.isAndroid) await Bg.sysCleanup(AppConfig.appVersion);
+      // X ka purana (ban hua) login app ke browser se hata do - app ab X par kabhi account istemal nahi karti
+      if (Platform.isAndroid && Settings.prefs.getBool('xCookiesCleared') != true) {
+        await Bg.clearCookies('https://x.com/');
+        await Bg.clearCookies('https://twitter.com/');
+        await Settings.prefs.setBool('xCookiesCleared', true);
+      }
       // Purani app jaisa: app khulte hi yt-dlp tayyar + (2 din baad) background mein naya version
       if (Platform.isAndroid) YtDlp.version();
       if (mounted) Updater.check(context, silent: true);

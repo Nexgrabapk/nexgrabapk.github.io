@@ -321,13 +321,22 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     .build()
                 t.start(MediaItem.fromUri(Uri.fromFile(input)), tmp.absolutePath)
                 val holder = ProgressHolder()
+                val t0 = System.currentTimeMillis()
+                var lastP = 0.0
                 val poll = object : Runnable {
                     override fun run() {
                         if (latch.count == 0L) return
+                        // Kuch videos par phone ka encoder atak jata hai: 20 minute ke baad chhor do, asli file de do
+                        if (System.currentTimeMillis() - t0 > 20 * 60 * 1000L) {
+                            try { t.cancel() } catch (_: Throwable) {}
+                            err = RuntimeException("H.264 convert bahut lamba - asli file")
+                            latch.countDown()
+                            return
+                        }
                         try {
-                            if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                                channel.invokeMethod("progress", mapOf("id" to id, "p" to holder.progress.toDouble(), "eta" to -1L, "stage" to "convert"))
-                            }
+                            if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) lastP = holder.progress.toDouble()
+                            // Har dafa batao (progress na bhi mile) - taake app samjhe kaam chal raha hai, atka nahi
+                            channel.invokeMethod("progress", mapOf("id" to id, "p" to lastP, "eta" to -1L, "stage" to "convert"))
                         } catch (_: Throwable) {}
                         main.postDelayed(this, 500)
                     }
