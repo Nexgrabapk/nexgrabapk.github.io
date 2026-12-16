@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'jsc_web.dart';
 import 'ytdlp_desktop.dart';
 
 /// Phone ke andar wala yt-dlp (Android). Server ke baghair 1000+ sites.
@@ -109,7 +110,7 @@ class YtDlp {
     try {
       final s = Platform.isWindows
           ? await DesktopYtDlp.info(url, proxy: proxy, alt: alt).catchError((e) => throw PlatformException(code: 'x', message: '$e'.replaceFirst('Exception: ', '')))
-          : await _ch.invokeMethod<String>('info', {'url': url, 'proxy': proxy, 'alt': alt});
+          : await _ch.invokeMethod<String>('info', {'url': url, 'proxy': proxy, 'alt': alt, 'jsc': await JscWeb.arg()});
       final j = jsonDecode(s ?? '{}');
       if (j is Map<String, dynamic>) {
         if (j['_type'] == 'playlist' && j['entries'] is List && (j['entries'] as List).isNotEmpty) {
@@ -257,7 +258,7 @@ class YtDlp {
     final info = (c != null && DateTime.now().difference(c.$2) < const Duration(minutes: 45)) ? c.$1 : null;
     try {
       final p = await _ch.invokeMethod<String>('download',
-          {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt, 'referer': referer, 'info': info});
+          {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt, 'referer': referer, 'info': info, 'jsc': await JscWeb.arg()});
       if (p == null) throw Exception('File nahi bani');
       return p;
     } on PlatformException catch (e) {

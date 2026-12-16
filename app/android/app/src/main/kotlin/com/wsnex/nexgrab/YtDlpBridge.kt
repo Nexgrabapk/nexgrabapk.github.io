@@ -28,6 +28,23 @@ import java.util.concurrent.Executors
 class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) {
     @Volatile private var ready = false
     @Volatile private var aria = false
+    // YouTube paheli phone ke Chrome engine (WebView) mein: "port;key" app ke local server ka (JscWeb.dart)
+    @Volatile private var jsc: String? = null
+    @Volatile private var pluginDir: File? = null
+
+    /// yt-dlp plugin (assets/ytplugins) files folder mein - har dafa app chalne par taaza copy
+    private fun plugins(): File? {
+        pluginDir?.let { return it }
+        return try {
+            val rel = "ytplugins/nexgrab/yt_dlp_plugins/extractor/nexgrab_jsc.py"
+            val out = File(ctx.filesDir, rel)
+            out.parentFile?.mkdirs()
+            ctx.assets.open(rel).use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+            File(ctx.filesDir, "ytplugins").also { pluginDir = it }
+        } catch (e: Throwable) {
+            null
+        }
+    }
     private val main = Handler(Looper.getMainLooper())
     private val pool = Executors.newCachedThreadPool()
 
@@ -229,6 +246,13 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
         // PO token nahi, account cookies nahi (cookies se yt-dlp sirf challenge wale clients chalata hai).
         // Na chale (403 / login / 18+) to doosri koshish: yt-dlp ke apne default clients + account.
         if (yt && !alt) r.addOption("--extractor-args", "youtube:player_client=visionos")
+        // Paheli (JS challenge) pehle phone ke Chrome engine (tez) se; na chale to yt-dlp khud QuickJS (purana tareeqa)
+        val j = jsc
+        if (yt && j != null && j.contains(';')) plugins()?.let { d ->
+            r.addOption("--plugin-dirs", d.absolutePath)
+            val (port, key) = j.split(';', limit = 2)
+            r.addOption("--extractor-args", "nexgrabjsc:port=$port;key=$key")
+        }
         // Har site: pehli koshish BILKUL bina login. Account sirf doosri koshish mein, jab site ne khud kaha ke
         // video private / login wali hai (Dart _retry). Public video par aap ka account kabhi istemal nahi hota.
         if (url.isNotEmpty() && alt) cookieFile(url)?.let { r.addOption("--cookies", it.absolutePath) }
@@ -327,6 +351,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
             "info" -> pool.execute {
                 try {
                     ensure()
+                    call.argument<String>("jsc")?.let { jsc = it }
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
                     base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true)
                     r.addOption("-J")
@@ -341,6 +366,7 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                 val id = call.argument<String>("id")!!
                 try {
                     ensure()
+                    call.argument<String>("jsc")?.let { jsc = it }
                     val q = call.argument<String>("q") ?: "best"
                     // Purani adhoori file rehne do - yt-dlp wahin se aage chalata hai (resume)
                     val dir = File(ctx.cacheDir, "ytdlp/$id").apply { mkdirs() }
