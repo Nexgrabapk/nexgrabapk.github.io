@@ -79,6 +79,15 @@ class YtDlp {
 
   /// YouTube 403 / bot-check: doosre YouTube player clients se ek dafa dobara (purani app wala hal)
   static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {
+    // Wohi link thori der mein dobara (cancel kar ke phir Grab): pichli maloomat - YouTube ko dobara nahi chherte
+    // (baar baar poochne par YouTube "bot" samajh kar rok deta hai)
+    final c = _infoJson[_ik(url, proxy)];
+    if (c != null && DateTime.now().difference(c.$2) < const Duration(minutes: 30)) {
+      try {
+        final j = jsonDecode(c.$1);
+        if (j is Map<String, dynamic>) return j;
+      } catch (_) {}
+    }
     try {
       return await _rawInfo(url, proxy: proxy);
     } catch (e) {
@@ -121,10 +130,18 @@ class YtDlp {
 
   static String _nice(String m) {
     final l = m.toLowerCase();
+    // yt-dlp ki asal wajah (chhoti) bhi saath - taake pata chale kya hua
+    var why = m.split('\n').map((x) => x.trim()).firstWhere((x) => x.isNotEmpty, orElse: () => '');
+    why = why.replaceFirst(RegExp(r'^\[[^\]]+\]\s*[\w-]+:\s*'), '');
+    if (why.length > 110) why = '${why.substring(0, 110)}…';
+    final tail = why.isEmpty ? '' : '\n($why)';
+    if (l.contains('not a bot') || l.contains('confirm you')) {
+      return 'YouTube ne thori der ke liye rok diya (ek hi net se bahut requests). 2-3 minute baad dobara Grab karein.$tail';
+    }
     if (l.contains('unsupported url')) return 'Is link mein video nahi mili (site support nahi ya page par video nahi).';
     if (l.contains('private') || l.contains('login') || l.contains('cookies') || l.contains('sign in')) {
       return 'Site ne yeh video bina login nahi di. Aam public video ke liye login ki zaroorat nahi hoti; yeh video private, '
-          '18+ ya hata di gayi ho sakti hai. Link dobara check karein.';
+          '18+ ya hata di gayi ho sakti hai. Link dobara check karein.$tail';
     }
     if (l.contains('unable to download webpage') || l.contains('timed out') || l.contains('network')) {
       return 'Site se rabta nahi hua. Internet check karein ya Tor on kar ke try karein.';
@@ -236,7 +253,7 @@ class YtDlp {
     if (!fresh) _stopped.remove(id);
     if (onProgress != null) _progress[id] = onProgress;
     // Pehli koshish: Grab wali taaza maloomat (45 min tak). Dobara koshish (alt) hamesha site se naye sire se.
-    final c = (alt || fresh) ? null : _infoJson.remove(_ik(url, proxy));
+    final c = (alt || fresh) ? null : _infoJson[_ik(url, proxy)];
     final info = (c != null && DateTime.now().difference(c.$2) < const Duration(minutes: 45)) ? c.$1 : null;
     try {
       final p = await _ch.invokeMethod<String>('download',
@@ -246,6 +263,7 @@ class YtDlp {
     } on PlatformException catch (e) {
       // Purani maloomat se na chala (link expire waghera): ek dafa site se taaza maloomat le kar
       if (info != null && !_stopped.contains(id)) {
+        _infoJson.remove(_ik(url, proxy)); // purani maloomat kaam nahi aayi - agli dafa naye sire se
         return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress, alt: alt, fresh: true);
       }
       throw Exception(_nice(e.message ?? 'Download nahi hua'));
