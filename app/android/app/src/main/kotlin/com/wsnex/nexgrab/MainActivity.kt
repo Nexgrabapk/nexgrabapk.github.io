@@ -13,9 +13,42 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.embedding.engine.dart.DartExecutor
+import android.content.Context
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private const val ENGINE = "nexgrab_main"
+        // Ye sab app ke saath zinda (activity ke saath nahi): app band ho / system screen hata de, downloads chalte rahein
+        @Volatile private var ytBridge: YtDlpBridge? = null
+        @Volatile private var torBridge: TorBridge? = null
+        @Volatile private var bgCh: MethodChannel? = null
+        @Volatile private var host: java.lang.ref.WeakReference<MainActivity>? = null
+    }
+
+    /**
+     * Asal wajah "app band / doosri app kholo to download ruk jata": Flutter ka engine screen (activity) ke saath
+     * mar jata tha, aur downloads usi engine mein chalte hain. Ab engine app ke saath rehta hai (cache), screen
+     * band ho ya Android usay hata de, engine aur downloads chalte rehte hain (notification wali service ke saath).
+     */
+    override fun provideFlutterEngine(context: Context): FlutterEngine {
+        FlutterEngineCache.getInstance().get(ENGINE)?.let { return it }
+        val e = FlutterEngine(context.applicationContext)
+        io.flutter.plugins.GeneratedPluginRegistrant.registerWith(e)
+        e.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
+        FlutterEngineCache.getInstance().put(ENGINE, e)
+        return e
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
+    override fun onDestroy() {
+        if (host?.get() === this) host = null
+        super.onDestroy()
+    }
+
     private var sharedText: String? = null
     private var shareChannel: MethodChannel? = null
     private var tor: TorBridge? = null
@@ -40,7 +73,7 @@ class MainActivity : FlutterActivity() {
 
         // Built-in Tor + browser proxy
         val torCh = MethodChannel(messenger, "nexgrab/tor")
-        val bridge = TorBridge(applicationContext, torCh)
+        val bridge = torBridge ?: TorBridge(applicationContext, torCh).also { torBridge = it }
         tor = bridge
         torCh.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -54,28 +87,31 @@ class MainActivity : FlutterActivity() {
 
         // Phone ke andar yt-dlp
         val ytCh = MethodChannel(messenger, "nexgrab/ytdlp")
-        val yt = YtDlpBridge(applicationContext, ytCh)
+        val yt = ytBridge ?: YtDlpBridge(applicationContext, ytCh).also { ytBridge = it }
         ytCh.setMethodCallHandler { call, result -> yt.handle(call, result) }
 
         // Background downloads
         bgCh = MethodChannel(messenger, "nexgrab/bg")
         bgCh!!.setMethodCallHandler { call, result ->
             try {
-                val i = Intent(this, KeepAliveService::class.java)
+                val app = applicationContext
+                val i = Intent(app, KeepAliveService::class.java)
                 when (call.method) {
                     "start" -> {
                         i.putExtra("text", call.argument<String>("text") ?: "Downloads chal rahe hain")
                         i.putExtra("title", call.argument<String>("title") ?: "NexGrab")
                         i.putExtra("progress", call.argument<Int>("progress") ?: -1)
-                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                        if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(i) else app.startService(i)
                     }
-                    "stop" -> stopService(i)
+                    "stop" -> app.stopService(i)
                     // Xiaomi waghera background mein band na karein
                     "battery" -> {
-                        val pm = getSystemService(POWER_SERVICE) as PowerManager
-                        if (Build.VERSION.SDK_INT >= 23 && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                        val pm = app.getSystemService(POWER_SERVICE) as PowerManager
+                        if (Build.VERSION.SDK_INT >= 23 && !pm.isIgnoringBatteryOptimizations(app.packageName)) {
                             try {
-                                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                                val a = host?.get()
+                                val bi = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${app.packageName}"))
+                                if (a != null) a.startActivity(bi) else app.startActivity(bi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             } catch (_: Throwable) {}
                         }
                     }
@@ -98,18 +134,18 @@ class MainActivity : FlutterActivity() {
                     // Update: Android ka apna Download Manager (app band ho / doosri app khule tab bhi chalta hai)
                     "sysdl" -> {
                         val name = call.argument<String>("name")!!
-                        val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)!!
+                        val dir = app.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)!!
                         java.io.File(dir, name).delete()
                         val req = android.app.DownloadManager.Request(android.net.Uri.parse(call.argument<String>("url")))
                             .setTitle(call.argument<String>("title") ?: name)
                             .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                            .setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, name)
+                            .setDestinationInExternalFilesDir(app, android.os.Environment.DIRECTORY_DOWNLOADS, name)
                             .setAllowedOverMetered(true).setAllowedOverRoaming(true)
-                        val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                        val dm = app.getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                         result.success(dm.enqueue(req)); return@setMethodCallHandler
                     }
                     "sysdlStatus" -> {
-                        val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                        val dm = app.getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                         val id = (call.argument<Number>("id") ?: 0).toLong()
                         val out = HashMap<String, Any>()
                         dm.query(android.app.DownloadManager.Query().setFilterById(id))?.use { c ->
@@ -137,7 +173,7 @@ class MainActivity : FlutterActivity() {
                         }
                         var n = 0
                         try {
-                            val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                            val dm = app.getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                             val rx = Regex("^NexGrab (\\S+) update$")
                             val ids = ArrayList<Long>()
                             dm.query(android.app.DownloadManager.Query())?.use { c ->
@@ -150,7 +186,7 @@ class MainActivity : FlutterActivity() {
                             if (ids.isNotEmpty()) n += dm.remove(*ids.toLongArray())
                         } catch (_: Throwable) {}
                         try {
-                            getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.listFiles()?.forEach { f ->
+                            app.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)?.listFiles()?.forEach { f ->
                                 val m = Regex("^NexGrab-(.+)\\.apk$").find(f.name) ?: return@forEach
                                 if (!newer(m.groupValues[1]) && f.delete()) n++
                             }
@@ -159,7 +195,7 @@ class MainActivity : FlutterActivity() {
                     }
                     // App browser ki har WebView: site jo bhi file de (bina .zip waghera wale link bhi) -> NexGrab
                     "hookDownloads" -> {
-                        try { hookWebViews(window.decorView) } catch (_: Throwable) {}
+                        try { host?.get()?.let { a -> a.hookWebViews(a.window.decorView) } } catch (_: Throwable) {}
                         result.success(true); return@setMethodCallHandler
                     }
                     "flushCookies" -> {
@@ -167,7 +203,7 @@ class MainActivity : FlutterActivity() {
                         result.success(true); return@setMethodCallHandler
                     }
                     "sysdlCancel" -> {
-                        val dm = getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
+                        val dm = app.getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager
                         dm.remove((call.argument<Number>("id") ?: 0).toLong())
                     }
                     // Account hatao: us site ki saari cookies khatam
@@ -208,7 +244,7 @@ class MainActivity : FlutterActivity() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             result.success(false); return
         }
-        val exec = ContextCompat.getMainExecutor(this)
+        val exec = ContextCompat.getMainExecutor(applicationContext)
         try {
             if (on) {
                 // Pehle HTTP tunnel (har WebView par chalta hai, https sites ke liye),
@@ -239,7 +275,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private var bgCh: MethodChannel? = null
     private val hooked = java.util.WeakHashMap<android.webkit.WebView, Boolean>()
 
     private fun hookWebViews(v: android.view.View?) {
@@ -266,6 +301,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        host = java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
         readIntent(intent)
     }
