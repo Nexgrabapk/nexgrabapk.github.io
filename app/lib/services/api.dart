@@ -5,9 +5,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import '../config.dart';
 import 'bg.dart';
+import 'fb_embed.dart';
 import 'local_extract.dart';
 import 'settings.dart';
 import 'tor.dart';
+import 'x_post.dart';
 import 'ytdlp.dart';
 
 class Quality {
@@ -184,6 +186,18 @@ class Api {
         try {
           // YouTube: doosri koshish (challenge wali) phone par lambi ho sakti hai - us ko poora waqt
           final yt = RegExp(r'youtube\.com|youtu\.be').hasMatch(url);
+          if (FbEmbed.isFb(url)) {
+            // Facebook: dono bina-login raaste pehle. Aap ka account sirf tab jab dono na chalein (private video).
+            try {
+              return YtDlp.toInfo(url, await YtDlp.rawInfo(url, noAccount: true).timeout(const Duration(seconds: 90)));
+            } catch (_) {}
+            status.value = 'Facebook ke public player se (bina login)...';
+            try {
+              final fb = await FbEmbed.fetch(url).timeout(const Duration(seconds: 45));
+              if (fb != null) return fb;
+            } catch (_) {}
+            status.value = 'yt-dlp se dhoond raha hoon...';
+          }
           return YtDlp.toInfo(url, await YtDlp.rawInfo(url).timeout(Duration(seconds: yt ? 240 : 120)));
         } on TimeoutException {
           ytErr = 'Bahut der lag gayi - net check karein aur dobara try karein';
@@ -267,6 +281,9 @@ class Api {
           (await Bg.cookies('https://www.instagram.com/')).contains('sessionid=')) {
         throw ApiException('$ytErr\n\nAccount ke saath bhi nahi mili. '
             'Instagram ka jawab: ${igAcc.isEmpty ? '-' : igAcc}');
+      }
+      if (ytErr != null && LocalExtract.isX(url) && XPost.lastWhy.isNotEmpty) {
+        throw ApiException('$ytErr\n[${XPost.lastWhy}]');
       }
       if (ytErr != null) throw ApiException(ytErr);
       throw ApiException(_err(e));

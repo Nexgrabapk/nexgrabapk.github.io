@@ -79,7 +79,7 @@ class YtDlp {
       (Platform.isAndroid && RegExp(r'log ?in|sign in|private|cookies|authenticat|permission', caseSensitive: false).hasMatch('$e'));
 
   /// YouTube 403 / bot-check: doosre YouTube player clients se ek dafa dobara (purani app wala hal)
-  static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy}) async {
+  static Future<Map<String, dynamic>> rawInfo(String url, {String? proxy, bool noAccount = false}) async {
     // Wohi link thori der mein dobara (cancel kar ke phir Grab): pichli maloomat - YouTube ko dobara nahi chherte
     // (baar baar poochne par YouTube "bot" samajh kar rok deta hai)
     final c = _infoJson[_ik(url, proxy)];
@@ -92,7 +92,7 @@ class YtDlp {
     try {
       return await _rawInfo(url, proxy: proxy);
     } catch (e) {
-      if (!_ytRetry(url, e)) rethrow;
+      if (noAccount || !_ytRetry(url, e)) rethrow;
       return _rawInfo(url, proxy: proxy, alt: true);
     }
   }

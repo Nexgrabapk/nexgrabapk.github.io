@@ -9,6 +9,7 @@ import 'api.dart';
 import 'bg.dart';
 import 'ig_web.dart';
 import 'tk_web.dart';
+import 'x_post.dart';
 import 'ytdlp.dart';
 
 /// Phone par khud video nikaalna (server ke baghair). Na ho sake to null -> server.
@@ -523,7 +524,7 @@ class LocalExtract {
         }
       } catch (_) {}
     }
-    if (data == null) return await _fx(id, url, dio);
+    if (data == null) return await _fx(id, url);
     // Post ki saari media: videos/GIF (har ek alag), quote wali post bhi, aur photos.
     final qs = <Quality>[];
     final seenUrls = <String>{};
@@ -571,7 +572,12 @@ class LocalExtract {
 
     fromTweet(data);
     fromTweet(data['quoted_tweet']);
-    if (qs.isEmpty) return await _fx(id, url, dio);
+    if (qs.isEmpty) return await _fx(id, url);
+    // X ne sirf tasveer di (aksar video ki jagah): doosre raaston par video ho to wohi
+    if (vNo == 0) {
+      final v = await XPost.fetch(id, url);
+      if (v != null && XPost.hasVideo(v)) return v;
+    }
     // Videos pehle, phir photos
     final ordered = [...qs.where((q) => !q.label.startsWith('Photo')), ...qs.where((q) => q.label.startsWith('Photo'))];
     qs
@@ -592,119 +598,14 @@ class LocalExtract {
     );
   }
 
-  /// Doosra raasta: fxtwitter API (sensitive / naye posts jahan syndication na chale)
-  static Future<VideoInfo?> _fx(String id, String url, Dio dio) async {
+  /// Doosre bina-login raaste: FxTwitter / VxTwitter (sensitive / naye posts jahan syndication na chale)
+  static Future<VideoInfo?> _fx(String id, String url) async {
     String? onlyLink;
-    final res = await _fxInner(id, url, dio, (l) => onlyLink = l) ?? await _vx(id, url, dio);
+    final res = await XPost.fetch(id, url, onlyLink: (l) => onlyLink = l);
     if (res == null && onlyLink != null) {
       throw ApiException('Is X post mein koi video ya photo nahi hai. Video wala hissa sirf ek bahar ka link hai '
           '($onlyLink), jo X ki video nahi. Aise links aksar spam / dhoka hote hain, ehtiyat karein.');
     }
     return res;
-  }
-
-  /// Teesra bina-login raasta: vxtwitter (fxtwitter jaisa, alag server)
-  static Future<VideoInfo?> _vx(String id, String url, Dio dio) async {
-    try {
-      final r = await dio.get('https://api.vxtwitter.com/Twitter/status/$id');
-      final t = r.data is Map ? r.data as Map : null;
-      final media = t?['media_extended'];
-      if (t == null || media is! List) return null;
-      final qs = <Quality>[];
-      var thumb = '';
-      var v = 0, ph = 0;
-      for (final m in media.whereType<Map>()) {
-        final u = (m['url'] ?? '').toString();
-        if (!u.startsWith('http')) continue;
-        final type = (m['type'] ?? '').toString();
-        if (thumb.isEmpty) thumb = (m['thumbnail_url'] ?? '').toString();
-        if (type == 'video' || type == 'gif') {
-          final sz = m['size'] is Map ? m['size'] as Map : const {};
-          final w = (sz['width'] ?? 0) as num, h = (sz['height'] ?? 0) as num;
-          qs.add(Quality('${directPrefix}mp4|$u',
-              '${type == 'gif' ? 'GIF' : 'Video'} ${++v} - ${(w > 0 && h > 0) ? '${min(w, h).round()}p' : 'MP4'} (phone)'));
-        } else if (type == 'image') {
-          qs.add(Quality('$directPrefix${u.toLowerCase().contains('.png') ? 'png' : 'jpg'}|$u', 'Photo ${++ph} (original)'));
-        }
-      }
-      if (qs.isEmpty) return null;
-      var text = (t['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
-      if (text.length > 80) text = text.substring(0, 80);
-      return VideoInfo(
-        url: url,
-        title: text.isEmpty ? 'X post $id' : text,
-        thumbnail: thumb,
-        uploader: (t['user_name'] ?? '').toString(),
-        duration: '',
-        platform: 'X / Twitter',
-        qualities: qs,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<VideoInfo?> _fxInner(String id, String url, Dio dio, void Function(String) linkOnly) async {
-    try {
-      final r = await dio.get('https://api.fxtwitter.com/status/$id');
-      final t = (r.data is Map) ? (r.data as Map)['tweet'] : null;
-      if (t is! Map) return null;
-      final qs = <Quality>[];
-      String thumb = '';
-      void addFrom(Map tw) {
-        final media = tw['media'];
-        if (media is! Map) return;
-        final vids = media['videos'];
-        if (vids is List) {
-          var n = 0;
-          for (final v in vids) {
-            if (v is! Map || v['url'] == null) continue;
-            n++;
-            if (thumb.isEmpty) thumb = (v['thumbnail_url'] ?? '').toString();
-            final w = (v['width'] ?? 0) as num, h = (v['height'] ?? 0) as num;
-            final q = (w > 0 && h > 0) ? '${min(w, h).round()}p' : 'MP4';
-            final tag = v['type'] == 'gif' ? 'GIF' : 'Video';
-            qs.add(Quality('${directPrefix}mp4|${v['url']}', '$tag $n - $q (phone)'));
-          }
-        }
-        final photos = media['photos'];
-        if (photos is List) {
-          var n = 0;
-          for (final p in photos) {
-            if (p is! Map || p['url'] == null) continue;
-            n++;
-            if (thumb.isEmpty) thumb = p['url'].toString();
-            final u = p['url'].toString();
-            qs.add(Quality('$directPrefix${u.toLowerCase().contains('.png') ? 'png' : 'jpg'}|$u', 'Photo $n (original)'));
-          }
-        }
-      }
-
-      addFrom(t);
-      if (t['quote'] is Map) addFrom(t['quote'] as Map);
-      if (qs.isEmpty) {
-        // Post mein media nahi, sirf link-card (video jaisi tasveer wala bahar ka link)
-        final card = t['card'];
-        final link = card is Map ? (card['url'] ?? '').toString() : '';
-        final inText = RegExp(r'https?://\S+').firstMatch((t['text'] ?? '').toString())?.group(0) ?? '';
-        final l = link.isNotEmpty ? link : inText;
-        if (l.isNotEmpty) linkOnly(Uri.tryParse(l)?.host ?? l);
-        return null;
-      }
-      var text = (t['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
-      if (text.length > 80) text = text.substring(0, 80);
-      final author = t['author'] is Map ? ((t['author'] as Map)['name'] ?? '').toString() : '';
-      return VideoInfo(
-        url: url,
-        title: text.isEmpty ? 'X post $id' : text,
-        thumbnail: thumb,
-        uploader: author,
-        duration: '',
-        platform: 'X / Twitter',
-        qualities: qs,
-      );
-    } catch (_) {
-      return null;
-    }
   }
 }
