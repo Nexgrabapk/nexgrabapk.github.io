@@ -1,0 +1,83 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nexgrab/services/seg_plan.dart';
+
+void main() {
+  // Har byte ek dafa aur sirf ek dafa aaye, file poori ho
+  void checkCover(List<(int, int)> got, int total) {
+    final seen = List<int>.filled(total, 0);
+    for (final (a, b) in got) {
+      for (var i = a; i <= b; i++) {
+        seen[i]++;
+      }
+    }
+    expect(seen.every((c) => c == 1), isTrue, reason: 'koi byte reh gaya ya do dafa aaya');
+  }
+
+  test('slow hissa aadha kar ke doosre connections le lete hain, file poori aur bina dohraye', () async {
+    const total = 4000, chunk = 25;
+    final plan = SegPlan.fresh(total, 4, chunk, (i) => 'p$i');
+    final got = <(int, int)>[];
+    await plan.run(4, (s, from, to) async {
+      // pehla hissa bahut slow, baqi tez
+      await Future.delayed(Duration(milliseconds: s.file == 'p0' ? 20 : 1));
+      got.add((from, to));
+      s.have += to - from + 1;
+    });
+    expect(plan.complete, isTrue);
+    checkCover(got, total);
+    expect(plan.segs.length, greaterThan(4), reason: 'slow hissa kata jana chahiye tha');
+    expect(plan.received, total);
+  });
+
+  test('beech mein toote (aadha aaye) to wahin se aage, kuch dobara nahi', () async {
+    const total = 1000, chunk = 40;
+    final plan = SegPlan.fresh(total, 3, chunk, (i) => 'p$i');
+    final got = <(int, int)>[];
+    var broke = 0;
+    final rnd = Random(7);
+    await plan.run(3, (s, from, to) async {
+      await Future.delayed(const Duration(milliseconds: 1));
+      if (rnd.nextInt(4) == 0 && broke < 15) {
+        broke++;
+        final half = (to - from + 1) ~/ 2;
+        if (half > 0) {
+          got.add((from, from + half - 1));
+          s.have += half;
+        }
+        return; // jaise Downloads: toota, jitna aaya jora, phir agli koshish
+      }
+      got.add((from, to));
+      s.have += to - from + 1;
+    });
+    expect(plan.complete, isTrue);
+    checkCover(got, total);
+  });
+
+  test('resume: naqsha save/load, pehle wala data rakha jata hai', () async {
+    const total = 900, chunk = 30;
+    final plan = SegPlan.fresh(total, 3, chunk, (i) => 'p$i');
+    final got = <(int, int)>[];
+    var calls = 0;
+    try {
+      await plan.run(3, (s, from, to) async {
+        await Future.delayed(const Duration(milliseconds: 1));
+        if (++calls > 12) throw Exception('net gaya');
+        got.add((from, to));
+        s.have += to - from + 1;
+      });
+    } catch (_) {}
+    final sizes = {for (final s in plan.segs) s.file: s.have};
+    final again = SegPlan.fromJson(plan.toJson(), total, chunk, (i) => 'p$i', (f) => sizes[f] ?? 0)!;
+    expect(again.received, plan.received);
+    await again.run(3, (s, from, to) async {
+      await Future.delayed(const Duration(milliseconds: 1));
+      got.add((from, to));
+      s.have += to - from + 1;
+    });
+    expect(again.complete, isTrue);
+    checkCover(got, total);
+    expect(SegPlan.fromJson(plan.toJson(), total + 1, chunk, (i) => 'p$i', (f) => 0), isNull);
+  });
+}

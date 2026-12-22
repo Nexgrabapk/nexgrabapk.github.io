@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'api.dart';
 import 'bg.dart';
 import 'local_extract.dart';
+import 'seg_plan.dart';
 import 'settings.dart';
 import 'tor.dart';
 import 'ytdlp.dart';
@@ -831,92 +832,99 @@ class Downloads extends ChangeNotifier {
 
     final n = Tor.I.isOn ? min(4, Settings.connections) : Settings.connections;
     item.parts = n;
-    final size = (total / n).ceil();
-    final got = List<int>.filled(n, 0);
+    // Tukron mein mango: YouTube (googlevideo) 10MB, baqi 32MB. Bari file (GBs) mein net toote to sirf
+    // aakhri tukra dobara aata hai.
+    final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 32 * 1024 * 1024;
     final keep = prevTotal == total && prevPath == path && prevPath.isNotEmpty;
-    item.segGot = got;
-    item.segNeed = List<int>.generate(n, (i) => i == n - 1 ? total - i * size : size);
+    final meta = File('$path.parts');
+    String fileFor(int i) => '$path.part$i';
+    SegPlan? plan;
+    if (keep && await meta.exists()) {
+      plan = SegPlan.fromJson(await meta.readAsString(), total, chunk, fileFor, (f) {
+        final x = File(f);
+        return x.existsSync() ? x.lengthSync() : 0;
+      });
+    }
+    if (plan == null) {
+      await _clearParts(path);
+      plan = SegPlan.fresh(total, n, chunk, fileFor);
+    }
+    final pl = plan;
+    final live = <Seg, int>{}; // chalti request mein ab tak kitna aaya
+    void show() {
+      final o = pl.ordered;
+      item.segGot = [for (final x in o) min(x.size, x.have + (live[x] ?? 0))];
+      item.segNeed = [for (final x in o) x.size];
+      item.received = item.segGot.fold(0, (a, b) => a + b);
+    }
+
+    Future<void> save() async {
+      try {
+        await meta.writeAsString(pl.toJson());
+      } catch (_) {}
+    }
+
     item.path = path;
     item.total = total;
     item.status = DlStatus.downloading;
+    show();
     _changed();
-    final parts = <String>[];
+    await save();
+    final tries = Tor.I.isOn ? 10 : 6;
+    final fails = <Seg, int>{};
     try {
-      final tries = Tor.I.isOn ? 10 : 6;
-      await Future.wait(List.generate(n, (i) async {
-        final start = i * size;
-        final end = (i == n - 1) ? total - 1 : (start + size - 1);
-        final need = end - start + 1;
-        final part = '$path.part$i';
-        parts.add(part);
-        final pf = File(part);
-        if (await pf.exists()) {
-          if (keep && await pf.length() <= need) {
-            got[i] = await pf.length(); // Resume: jitna pehle aaya tha
-          } else {
-            await pf.delete();
-          }
-        }
-        // Tukron mein mango: YouTube (googlevideo) 10MB, baqi 32MB. Bari file (GBs) mein net toote to sirf
-        // aakhri tukra dobara aata hai - pehle poora hissa (sau MB) zaya ho kar download zero par aa jata tha
-        final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 32 * 1024 * 1024;
-        var fails = 0;
-        while (true) {
-          final have = await pf.exists() ? await pf.length() : 0;
-          if (have >= need) break;
-          final from = start + have;
-          final to = chunk > 0 ? min(end, from + chunk - 1) : end;
-          final tmp = '$part.t';
+      await pl.run(n, (sg, from, to) async {
+        final tmp = '${sg.file}.t';
+        try {
+          await dio.download(
+            url,
+            tmp,
+            cancelToken: item.token,
+            deleteOnError: false, // toote to jitna aaya wo bacha kar jor dete hain (neeche)
+            options: Options(headers: {...hdr, 'Range': 'bytes=$from-$to'}, receiveTimeout: idle),
+            onReceiveProgress: (rec, _) {
+              live[sg] = rec;
+              show();
+              _changed(force: false);
+            },
+          );
+          await _appendPart(tmp, sg, to - from + 1);
+          fails[sg] = 0;
+        } catch (e) {
+          live.remove(sg);
+          if (e is DioException && CancelToken.isCancel(e)) rethrow;
+          // jitna aaya wo bhi bacha lo (sirf tab jab server ne sahi hissa bheja ho - 206)
+          final ok = e is DioException && e.response?.statusCode == 206;
           try {
-            await dio.download(
-              url,
-              tmp,
-              cancelToken: item.token,
-              deleteOnError: false, // toote to jitna aaya wo bacha kar jor dete hain (neeche)
-              options: Options(headers: {...hdr, 'Range': 'bytes=$from-$to'}, receiveTimeout: idle),
-              onReceiveProgress: (rec, _) {
-                got[i] = have + rec;
-                item.received = got.fold(0, (a, b) => a + b);
-                _changed(force: false);
-              },
-            );
-            final o = pf.openWrite(mode: FileMode.append);
-            await o.addStream(File(tmp).openRead());
-            await o.close();
-            await File(tmp).delete();
-            fails = 0;
-          } catch (e) {
-            if (e is DioException && CancelToken.isCancel(e)) rethrow;
-            try {
-              final tf = File(tmp);
-              // jitna aaya wo bhi bacha lo (sirf tab jab server ne sahi hissa bheja ho - 206)
-              final ok = e is DioException && e.response?.statusCode == 206;
-              if (await tf.exists() && ok) {
-                final o = pf.openWrite(mode: FileMode.append);
-                await o.addStream(tf.openRead());
-                await o.close();
-                await tf.delete();
-              } else if (await tf.exists()) {
-                await tf.delete();
-              }
-            } catch (_) {}
-            fails++;
-            if (fails >= tries) rethrow;
-            await Future.delayed(Duration(seconds: 2 + fails * 2));
-          }
+            if (ok) {
+              await _appendPart(tmp, sg, to - from + 1);
+            } else if (await File(tmp).exists()) {
+              await File(tmp).delete();
+            }
+          } catch (_) {}
+          final f = (fails[sg] ?? 0) + 1;
+          fails[sg] = f;
+          if (f >= tries) rethrow;
+          await Future.delayed(Duration(seconds: 2 + f * 2));
+        } finally {
+          live.remove(sg);
+          show();
+          _changed(force: false);
         }
-        got[i] = need;
-      }));
+        await save();
+      }, onChange: () {
+        item.parts = pl.segs.where((x) => x.busy).length;
+        show();
+        save();
+        _changed(force: false);
+      });
+      if (!pl.complete) throw Exception('File poori nahi aayi, dobara try karein');
       final out = File(path).openWrite();
-      for (final p in parts) {
-        await out.addStream(File(p).openRead());
+      for (final x in pl.ordered) {
+        await out.addStream(File(x.file).openRead(0, x.size));
       }
       await out.close();
-      for (final p in parts) {
-        try {
-          await File(p).delete();
-        } catch (_) {}
-      }
+      await _clearParts(path);
       if (await File(path).length() != total) {
         throw Exception('File poori nahi aayi, dobara try karein');
       }
@@ -924,15 +932,41 @@ class Downloads extends ChangeNotifier {
     } catch (e) {
       // Pause ya net ki kharabi: hisse mehfooz (dobara koshish / Resume wahin se). Sirf user ke Cancel par saaf.
       if (item.status == DlStatus.cancelled || (e is DioException && CancelToken.isCancel(e) && !item.paused)) {
-        for (final p in parts) {
-          try {
-            final f = File(p);
-            if (await f.exists()) await f.delete();
-          } catch (_) {}
-        }
+        await _clearParts(path);
       }
       rethrow;
     }
+  }
+
+  /// Tukra (tmp) part file ke aakhir mein jodo - sirf utna jitna is tukre ka hissa tha
+  Future<void> _appendPart(String tmp, Seg sg, int limit) async {
+    final tf = File(tmp);
+    if (!await tf.exists()) return;
+    final len = await tf.length();
+    final take = len < limit ? len : limit;
+    if (take > 0) {
+      final o = File(sg.file).openWrite(mode: FileMode.append);
+      await o.addStream(tf.openRead(0, take));
+      await o.close();
+      sg.have += take;
+    }
+    await tf.delete();
+  }
+
+  /// Is file ke saare adhoore hisse (part files + naqsha) saaf
+  Future<void> _clearParts(String path) async {
+    for (var i = 0; i < 128; i++) {
+      for (final x in ['.part$i', '.part$i.t']) {
+        try {
+          final f = File('$path$x');
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    }
+    try {
+      final m = File('$path.parts');
+      if (await m.exists()) await m.delete();
+    } catch (_) {}
   }
 
   Future<String> _readError(DioException e) async {
@@ -972,16 +1006,7 @@ class Downloads extends ChangeNotifier {
   Future<void> remove(DownloadItem item, {bool deleteFile = false}) async {
     cancel(item);
     // Adhoore hisse (part files) bhi saaf
-    if (item.status != DlStatus.done && item.path.isNotEmpty) {
-      for (var i = 0; i < 32; i++) {
-        for (final x in ['.part$i', '.part$i.t']) {
-          try {
-            final f = File('${item.path}$x');
-            if (await f.exists()) await f.delete();
-          } catch (_) {}
-        }
-      }
-    }
+    if (item.status != DlStatus.done && item.path.isNotEmpty) await _clearParts(item.path);
     if (deleteFile && item.path.isNotEmpty) {
       try {
         final f = File(item.path);
