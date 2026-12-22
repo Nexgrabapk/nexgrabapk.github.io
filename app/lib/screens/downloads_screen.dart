@@ -67,6 +67,12 @@ class _Tile extends StatelessWidget {
     final b = StringBuffer();
     if (item.parts > 1) b.write('\n⚡ ${item.parts} hisse ek saath');
     if (item.speed > 0) b.write('${item.parts > 1 ? ' • ' : '\n'}${fmtBytes(item.speed)}/s');
+    // Bacha hua waqt
+    if (item.speed > 0 && item.total > item.received && item.status == DlStatus.downloading) {
+      final sec = (item.total - item.received) ~/ item.speed;
+      final t = sec >= 3600 ? '${sec ~/ 3600} ghante ${(sec % 3600) ~/ 60} min' : sec >= 60 ? '${sec ~/ 60} min' : '$sec sec';
+      b.write(' • $t baqi');
+    }
     // 0% par atka lage to asal haal dikhao (kya chal raha hai)
     final ln = YtDlp.lines[item.id];
     if (item.active && item.isYtdlp && (item.pct ?? 0) < 0.005 && ln != null) b.write('\n$ln');
@@ -133,7 +139,29 @@ class _Tile extends StatelessWidget {
               _actions(context),
             ],
           ),
-          if (item.active && !item.held) ...[
+          // IDM jaisa: har hissa apni alag patti - parallel download nazar aaye
+          if (item.active && !item.held && item.status == DlStatus.downloading &&
+              item.segNeed.length > 1 && item.segNeed.length == item.segGot.length) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Row(children: [
+                for (var i = 0; i < item.segNeed.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 3),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        minHeight: 5,
+                        value: item.segNeed[i] > 0 ? (item.segGot[i] / item.segNeed[i]).clamp(0.0, 1.0) : 0.0,
+                        backgroundColor: NX.card2,
+                      ),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          ] else if (item.active && !item.held) ...[
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.only(right: 6),
