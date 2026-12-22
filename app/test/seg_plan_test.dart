@@ -80,4 +80,39 @@ void main() {
     checkCover(got, total);
     expect(SegPlan.fromJson(plan.toJson(), total + 1, chunk, (i) => 'p$i', (f) => 0), isNull);
   });
+
+  test('server ek connection roke (403) to baqi connections us ka hissa utha lete hain', () async {
+    const total = 2000, chunk = 25;
+    final plan = SegPlan.fresh(total, 4, chunk, (i) => 'p$i');
+    final got = <(int, int)>[];
+    var drops = 0;
+    await plan.run(4, (s, from, to) async {
+      await Future.delayed(const Duration(milliseconds: 1));
+      // pehle do connections ko server rok deta hai
+      if (drops < 2 && (s.file == 'p0' || s.file == 'p1')) {
+        drops++;
+        throw SegDrop('403');
+      }
+      got.add((from, to));
+      s.have += to - from + 1;
+    });
+    expect(plan.complete, isTrue);
+    checkCover(got, total);
+  });
+
+  test('sab connections ruk jayein to SegStalled, aaya hua data mehfooz', () async {
+    const total = 1000, chunk = 20;
+    final plan = SegPlan.fresh(total, 3, chunk, (i) => 'p$i');
+    var n = 0;
+    await expectLater(
+      plan.run(3, (s, from, to) async {
+        await Future.delayed(const Duration(milliseconds: 1));
+        if (++n > 9) throw SegDrop('403');
+        s.have += to - from + 1;
+      }),
+      throwsA(isA<SegStalled>()),
+    );
+    expect(plan.received, greaterThan(0));
+    expect(plan.complete, isFalse);
+  });
 }

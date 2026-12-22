@@ -692,12 +692,15 @@ class Downloads extends ChangeNotifier {
     final max = tor ? 10 : 3;
     // Tor par 403 = us exit IP ko site ne roka; naye raaste se dobara
     final blocked = tor && RegExp(r'HTTP Error 4(03|04|10|29|51)|Forbidden|legal reasons|File nahi bani|fragment|timed out', caseSensitive: false).hasMatch(item.error);
-    if (item.status == DlStatus.cancelled || item.tries >= max || !(_netError(item.error) || blocked)) return false;
+    // Server ne sab connections roke (403 waghera): 1 minute ruk kar ek dafa khud dobara (aksar khul jata hai)
+    final stopped = item.error.startsWith('Server ne download rok diya') && item.tries < 1;
+    if (item.status == DlStatus.cancelled || item.tries >= max || !(_netError(item.error) || blocked || stopped)) return false;
     item.tries++;
     item.status = DlStatus.queued;
     item.error = '';
-    item.retryAt = DateTime.now().add(Duration(seconds: 5 * item.tries));
-    Future.delayed(Duration(seconds: 5 * item.tries + 1), _pump);
+    final wait = stopped ? 60 : 5 * item.tries;
+    item.retryAt = DateTime.now().add(Duration(seconds: wait));
+    Future.delayed(Duration(seconds: wait + 1), _pump);
     return true;
   }
 
@@ -835,7 +838,8 @@ class Downloads extends ChangeNotifier {
     // Tukron mein mango: YouTube (googlevideo) 10MB, baqi 32MB. Bari file (GBs) mein net toote to sirf
     // aakhri tukra dobara aata hai.
     final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 32 * 1024 * 1024;
-    final keep = prevTotal == total && prevPath == path && prevPath.isNotEmpty;
+    // Resume: wohi file (naam + size) - chahe purani entry ho ya website se naya link (naqsha size check karta hai)
+    final keep = (prevTotal == total && prevPath == path && prevPath.isNotEmpty) || path.isNotEmpty;
     final meta = File('$path.parts');
     String fileFor(int i) => '$path.part$i';
     SegPlan? plan;
@@ -904,6 +908,10 @@ class Downloads extends ChangeNotifier {
           } catch (_) {}
           final f = (fails[sg] ?? 0) + 1;
           fails[sg] = f;
+          // Server ne ye connection roka (403/429/503 - aksar bahut connections par): ye connection chhor do,
+          // baqi connections hissa utha lenge. Sab ruk jayein tab hi download rukega (data mehfooz).
+          final code = e is DioException ? (e.response?.statusCode ?? 0) : 0;
+          if ((code == 403 || code == 429 || code == 503) && f >= 2) throw SegDrop(e);
           if (f >= tries) rethrow;
           await Future.delayed(Duration(seconds: 2 + f * 2));
         } finally {
@@ -918,7 +926,6 @@ class Downloads extends ChangeNotifier {
         save();
         _changed(force: false);
       });
-      if (!pl.complete) throw Exception('File poori nahi aayi, dobara try karein');
       final out = File(path).openWrite();
       for (final x in pl.ordered) {
         await out.addStream(File(x.file).openRead(0, x.size));
@@ -929,6 +936,12 @@ class Downloads extends ChangeNotifier {
         throw Exception('File poori nahi aayi, dobara try karein');
       }
       return true;
+    } on SegStalled catch (e) {
+      final c = e.cause;
+      final code = c is DioException ? (c.response?.statusCode ?? 0) : 0;
+      throw Exception('Server ne download rok diya${code > 0 ? ' ($code)' : ''} - ${fmtBytes(pl.received)} mehfooz hai. '
+          'Aksar link ki muddat khatam ho jati hai: website par jaa kar dobara Download dabayein, jahan ruki thi wahin se chalegi. '
+          'Ya thori der baad ↻ dabayein.');
     } catch (e) {
       // Pause ya net ki kharabi: hisse mehfooz (dobara koshish / Resume wahin se). Sirf user ke Cancel par saaf.
       if (item.status == DlStatus.cancelled || (e is DioException && CancelToken.isCancel(e) && !item.paused)) {
@@ -1006,7 +1019,9 @@ class Downloads extends ChangeNotifier {
   Future<void> remove(DownloadItem item, {bool deleteFile = false}) async {
     cancel(item);
     // Adhoore hisse (part files) bhi saaf
-    if (item.status != DlStatus.done && item.path.isNotEmpty) await _clearParts(item.path);
+    // Adhoore hisse saaf - magar agar koi doosri entry (naye link wali) wohi file utaar rahi ho to nahi
+    final shared = items.any((o) => !identical(o, item) && o.path == item.path && o.status != DlStatus.done);
+    if (item.status != DlStatus.done && item.path.isNotEmpty && !shared) await _clearParts(item.path);
     if (deleteFile && item.path.isNotEmpty) {
       try {
         final f = File(item.path);

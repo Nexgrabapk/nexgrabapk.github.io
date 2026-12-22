@@ -1,6 +1,22 @@
 import 'dart:convert';
 import 'dart:math';
 
+/// Ye connection is hisse ko chhor de (server ne is connection ko roka, jaise 403) - baqi connections utha lenge
+class SegDrop implements Exception {
+  final Object cause;
+  SegDrop(this.cause);
+  @override
+  String toString() => '$cause';
+}
+
+/// Sab connections ko server ne rok diya aur file adhoori reh gayi
+class SegStalled implements Exception {
+  final Object? cause;
+  SegStalled(this.cause);
+  @override
+  String toString() => '${cause ?? 'File adhoori reh gayi'}';
+}
+
 /// Ek hissa: file ke [start]..[end] bytes. [have] = jitne aa chuke (shuru se lagatar).
 class Seg {
   int start;
@@ -121,6 +137,7 @@ class SegPlan {
   Future<void> run(int workers, Future<void> Function(Seg s, int from, int to) fetch, {void Function()? onChange}) async {
     Object? err;
     StackTrace? st;
+    Object? dropped;
     Future<void> worker() async {
       Seg? s = take();
       if (s != null) onChange?.call();
@@ -134,6 +151,11 @@ class SegPlan {
         }
         try {
           await fetch(s, r.$1, r.$2);
+        } on SegDrop catch (e) {
+          // Ye connection band, hissa khula chhoro (doosra connection utha lega)
+          dropped = e.cause;
+          s.busy = false;
+          return;
         } catch (e, t) {
           err ??= e;
           st ??= t;
@@ -146,5 +168,6 @@ class SegPlan {
 
     await Future.wait(List.generate(max(1, workers), (_) => worker()));
     if (err != null) Error.throwWithStackTrace(err!, st ?? StackTrace.current);
+    if (!complete) throw SegStalled(dropped);
   }
 }
