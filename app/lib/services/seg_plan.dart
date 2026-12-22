@@ -32,7 +32,7 @@ class Seg {
   int get next => start + have; // agla byte jo chahiye
   bool get done => next > end;
 
-  Map<String, dynamic> toJson() => {'s': start, 'e': end, 'f': file};
+  Map<String, dynamic> toJson() => {'s': start, 'e': end, 'f': file, 'h': have};
 }
 
 /// IDM jaisa intezam: N connections. Jo hissa jaldi khatam ho, us ka connection sab se bare bache hue hisse ko
@@ -66,7 +66,7 @@ class SegPlan {
       final segs = <Seg>[];
       for (final m in (j['p'] as List).cast<Map>()) {
         final s = Seg(m['s'] as int, m['e'] as int, m['f'] as String);
-        s.have = min(haveOf(s.file), s.size);
+        s.have = min((m['h'] as int?) ?? haveOf(s.file), s.size);
         segs.add(s);
       }
       if (!_covers(segs, total)) return null;

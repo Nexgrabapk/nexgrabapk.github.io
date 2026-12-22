@@ -841,17 +841,70 @@ class Downloads extends ChangeNotifier {
     // Resume: wohi file (naam + size) - chahe purani entry ho ya website se naya link (naqsha size check karta hai)
     final keep = (prevTotal == total && prevPath == path && prevPath.isNotEmpty) || path.isNotEmpty;
     final meta = File('$path.parts');
+    // IDM jaisa: saare hisse seedha EK file mein apni apni jagah likhe jate hain - aakhir mein jorna nahi parta.
+    // Download ke dauran naam ".nxpart", poori hote hi asli naam (foran).
+    final data = File('$path.nxpart');
     String fileFor(int i) => '$path.part$i';
     SegPlan? plan;
-    if (keep && await meta.exists()) {
-      plan = SegPlan.fromJson(await meta.readAsString(), total, chunk, fileFor, (f) {
+    if (keep && await meta.exists() && await data.exists() && await data.length() == total) {
+      plan = SegPlan.fromJson(await meta.readAsString(), total, chunk, fileFor, (f) => 0);
+    } else if (keep && await meta.exists()) {
+      // Purane version (alag part files) ka adhoora download: ek dafa hisse naye tareeqe ki file mein daal do
+      final old = SegPlan.fromJson(await meta.readAsString(), total, chunk, fileFor, (f) {
         final x = File(f);
         return x.existsSync() ? x.lengthSync() : 0;
       });
+      if (old != null && old.received > 0) {
+        try {
+          item.stage = 'merge';
+          _changed();
+          final raf = await data.open(mode: FileMode.write);
+          try {
+            await raf.truncate(total);
+            for (final x in old.segs) {
+              final pf = File(x.file);
+              if (x.have <= 0 || !await pf.exists()) continue;
+              await raf.setPosition(x.start);
+              final src = await pf.open();
+              try {
+                var left = x.have;
+                while (left > 0) {
+                  final b = await src.read(left < (1 << 20) ? left : (1 << 20));
+                  if (b.isEmpty) break;
+                  await raf.writeFrom(b);
+                  left -= b.length;
+                }
+              } finally {
+                await src.close();
+              }
+            }
+          } finally {
+            await raf.close();
+          }
+          for (final x in old.segs) {
+            try {
+              await File(x.file).delete();
+            } catch (_) {}
+          }
+          plan = old;
+          await meta.writeAsString(old.toJson());
+        } catch (_) {
+          plan = null;
+        } finally {
+          item.stage = '';
+        }
+      }
     }
     if (plan == null) {
       await _clearParts(path);
       plan = SegPlan.fresh(total, n, chunk, fileFor);
+      // Poori jagah pehle se (file total size ki) - har hissa seedha apni jagah
+      final raf = await data.open(mode: FileMode.write);
+      try {
+        await raf.truncate(total);
+      } finally {
+        await raf.close();
+      }
     }
     final pl = plan;
     final live = <Seg, int>{}; // chalti request mein ab tak kitna aaya
@@ -914,7 +967,7 @@ class Downloads extends ChangeNotifier {
               _changed(force: false);
             },
           );
-          await _appendPart(tmp, sg, need);
+          await _writePart(data.path, tmp, sg, need);
           fails[sg] = 0;
         } catch (e) {
           live.remove(sg);
@@ -930,7 +983,7 @@ class Downloads extends ChangeNotifier {
           }
           if (enough && !(item.token?.isCancelled ?? false)) {
             // Jitna chahiye tha aa gaya - baqi faltu tha
-            await _appendPart(tmp, sg, need);
+            await _writePart(data.path, tmp, sg, need);
             fails[sg] = 0;
             show();
             await save();
@@ -941,7 +994,7 @@ class Downloads extends ChangeNotifier {
           final ok = e is DioException && e.response?.statusCode == 206;
           try {
             if (ok) {
-              await _appendPart(tmp, sg, to - from + 1);
+              await _writePart(data.path, tmp, sg, to - from + 1);
             } else if (await File(tmp).exists()) {
               await File(tmp).delete();
             }
@@ -967,18 +1020,11 @@ class Downloads extends ChangeNotifier {
         _changed(force: false);
       });
       item.parts = 0;
-      item.stage = 'merge';
-      _changed();
-      final out = File(path).openWrite();
-      for (final x in pl.ordered) {
-        await out.addStream(File(x.file).openRead(0, x.size));
-      }
-      await out.close();
-      item.stage = '';
-      await _clearParts(path);
-      if (await File(path).length() != total) {
+      if (!pl.complete || await data.length() != total) {
         throw Exception('File poori nahi aayi, dobara try karein');
       }
+      await data.rename(path); // jorna nahi - sirf naam badla
+      await _clearParts(path);
       return true;
     } on SegStalled catch (e) {
       final c = e.cause;
@@ -995,17 +1041,30 @@ class Downloads extends ChangeNotifier {
     }
   }
 
-  /// Tukra (tmp) part file ke aakhir mein jodo - sirf utna jitna is tukre ka hissa tha
-  Future<void> _appendPart(String tmp, Seg sg, int limit) async {
+  /// Tukra (tmp) asli file mein us ki jagah (sg.next) par likho - sirf utna jitna is tukre ka hissa tha
+  Future<void> _writePart(String data, String tmp, Seg sg, int limit) async {
     final tf = File(tmp);
     if (!await tf.exists()) return;
     final len = await tf.length();
-    final take = len < limit ? len : limit;
-    if (take > 0) {
-      final o = File(sg.file).openWrite(mode: FileMode.append);
-      await o.addStream(tf.openRead(0, take));
-      await o.close();
-      sg.have += take;
+    var left = len < limit ? len : limit;
+    if (left > 0) {
+      final dst = await File(data).open(mode: FileMode.append); // append mode: setPosition se kahin bhi likh sakte hain
+      final src = await tf.open();
+      var wrote = 0;
+      try {
+        await dst.setPosition(sg.next);
+        while (left > 0) {
+          final b = await src.read(left < (1 << 20) ? left : (1 << 20));
+          if (b.isEmpty) break;
+          await dst.writeFrom(b);
+          left -= b.length;
+          wrote += b.length;
+        }
+      } finally {
+        await src.close();
+        await dst.close();
+      }
+      sg.have += wrote; // naqsha likhne ke BAAD barhao (save baad mein) - kabhi zyada nahi likha jata
     }
     await tf.delete();
   }
@@ -1020,10 +1079,12 @@ class Downloads extends ChangeNotifier {
         } catch (_) {}
       }
     }
-    try {
-      final m = File('$path.parts');
-      if (await m.exists()) await m.delete();
-    } catch (_) {}
+    for (final x in ['.parts', '.nxpart']) {
+      try {
+        final m = File('$path$x');
+        if (await m.exists()) await m.delete();
+      } catch (_) {}
+    }
   }
 
   Future<String> _readError(DioException e) async {
