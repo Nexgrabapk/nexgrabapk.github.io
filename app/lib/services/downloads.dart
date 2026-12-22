@@ -857,8 +857,9 @@ class Downloads extends ChangeNotifier {
             await pf.delete();
           }
         }
-        // YouTube (googlevideo) bade range par raftaar gira deta / 403 deta hai: 10MB ke tukron mein mango
-        final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 0;
+        // Tukron mein mango: YouTube (googlevideo) 10MB, baqi 32MB. Bari file (GBs) mein net toote to sirf
+        // aakhri tukra dobara aata hai - pehle poora hissa (sau MB) zaya ho kar download zero par aa jata tha
+        final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 32 * 1024 * 1024;
         var fails = 0;
         while (true) {
           final have = await pf.exists() ? await pf.length() : 0;
@@ -871,7 +872,7 @@ class Downloads extends ChangeNotifier {
               url,
               tmp,
               cancelToken: item.token,
-              deleteOnError: true,
+              deleteOnError: false, // toote to jitna aaya wo bacha kar jor dete hain (neeche)
               options: Options(headers: {...hdr, 'Range': 'bytes=$from-$to'}, receiveTimeout: idle),
               onReceiveProgress: (rec, _) {
                 got[i] = have + rec;
@@ -888,11 +889,14 @@ class Downloads extends ChangeNotifier {
             if (e is DioException && CancelToken.isCancel(e)) rethrow;
             try {
               final tf = File(tmp);
-              if (await tf.exists()) {
-                // jitna aaya wo bhi bacha lo
+              // jitna aaya wo bhi bacha lo (sirf tab jab server ne sahi hissa bheja ho - 206)
+              final ok = e is DioException && e.response?.statusCode == 206;
+              if (await tf.exists() && ok) {
                 final o = pf.openWrite(mode: FileMode.append);
                 await o.addStream(tf.openRead());
                 await o.close();
+                await tf.delete();
+              } else if (await tf.exists()) {
                 await tf.delete();
               }
             } catch (_) {}
@@ -918,8 +922,8 @@ class Downloads extends ChangeNotifier {
       }
       return true;
     } catch (e) {
-      // Pause par hisse mehfooz (Resume wahin se), warna saaf
-      if (!item.paused) {
+      // Pause ya net ki kharabi: hisse mehfooz (dobara koshish / Resume wahin se). Sirf user ke Cancel par saaf.
+      if (item.status == DlStatus.cancelled || (e is DioException && CancelToken.isCancel(e) && !item.paused)) {
         for (final p in parts) {
           try {
             final f = File(p);
@@ -967,6 +971,17 @@ class Downloads extends ChangeNotifier {
 
   Future<void> remove(DownloadItem item, {bool deleteFile = false}) async {
     cancel(item);
+    // Adhoore hisse (part files) bhi saaf
+    if (item.status != DlStatus.done && item.path.isNotEmpty) {
+      for (var i = 0; i < 32; i++) {
+        for (final x in ['.part$i', '.part$i.t']) {
+          try {
+            final f = File('${item.path}$x');
+            if (await f.exists()) await f.delete();
+          } catch (_) {}
+        }
+      }
+    }
     if (deleteFile && item.path.isNotEmpty) {
       try {
         final f = File(item.path);
