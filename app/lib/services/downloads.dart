@@ -871,6 +871,7 @@ class Downloads extends ChangeNotifier {
     item.path = path;
     item.total = total;
     item.status = DlStatus.downloading;
+    item.stage = '';
     show();
     _changed();
     await save();
@@ -879,23 +880,62 @@ class Downloads extends ChangeNotifier {
     try {
       await pl.run(n, (sg, from, to) async {
         final tmp = '${sg.file}.t';
+        final need = to - from + 1;
+        // Har tukre ka apna token: kuch server "bytes=X-Y" ka aakhir nazarandaz kar ke file ke aakhir tak bhejte
+        // rehte hain - zaroorat poori hote hi ye request band (warna 100% par atka dikhta aur faltu data aata)
+        final ct = CancelToken();
+        var enough = false;
+        var noRange = false;
+        item.token?.whenCancel.then((_) {
+          if (!ct.isCancelled) ct.cancel('user');
+        });
         try {
           await dio.download(
             url,
-            tmp,
-            cancelToken: item.token,
+            (Headers h) {
+              // Server ne hissa (206 / Content-Range) nahi bheja balki poori file shuru se - ye data is jagah ka nahi
+              if (h.value('content-range') == null) {
+                noRange = true;
+                ct.cancel('norange');
+              }
+              return tmp;
+            },
+            cancelToken: ct,
             deleteOnError: false, // toote to jitna aaya wo bacha kar jor dete hain (neeche)
             options: Options(headers: {...hdr, 'Range': 'bytes=$from-$to'}, receiveTimeout: idle),
             onReceiveProgress: (rec, _) {
+              if (noRange) return;
               live[sg] = rec;
+              if (rec >= need && !enough) {
+                enough = true;
+                ct.cancel('enough');
+              }
               show();
               _changed(force: false);
             },
           );
-          await _appendPart(tmp, sg, to - from + 1);
+          await _appendPart(tmp, sg, need);
           fails[sg] = 0;
         } catch (e) {
           live.remove(sg);
+          if (noRange) {
+            try {
+              if (await File(tmp).exists()) await File(tmp).delete();
+            } catch (_) {}
+            final f = (fails[sg] ?? 0) + 1;
+            fails[sg] = f;
+            if (f >= 2) throw SegDrop(Exception('Server ne hissa nahi diya'));
+            await Future.delayed(const Duration(seconds: 3));
+            return;
+          }
+          if (enough && !(item.token?.isCancelled ?? false)) {
+            // Jitna chahiye tha aa gaya - baqi faltu tha
+            await _appendPart(tmp, sg, need);
+            fails[sg] = 0;
+            show();
+            await save();
+            return;
+          }
           if (e is DioException && CancelToken.isCancel(e)) rethrow;
           // jitna aaya wo bhi bacha lo (sirf tab jab server ne sahi hissa bheja ho - 206)
           final ok = e is DioException && e.response?.statusCode == 206;
@@ -926,11 +966,15 @@ class Downloads extends ChangeNotifier {
         save();
         _changed(force: false);
       });
+      item.parts = 0;
+      item.stage = 'merge';
+      _changed();
       final out = File(path).openWrite();
       for (final x in pl.ordered) {
         await out.addStream(File(x.file).openRead(0, x.size));
       }
       await out.close();
+      item.stage = '';
       await _clearParts(path);
       if (await File(path).length() != total) {
         throw Exception('File poori nahi aayi, dobara try karein');

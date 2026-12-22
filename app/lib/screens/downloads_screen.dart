@@ -85,7 +85,9 @@ class _Tile extends StatelessWidget {
       DlStatus.queued => (item.tries > 0 ? 'Rabta toota - naye raaste se dobara (${item.tries})...' : 'Line mein hai (baqi downloads ke baad)...', NX.muted),
       DlStatus.preparing => ('Tayyar ho raha hai...', NX.violet),
       DlStatus.downloading => (
-          item.pct != null
+          item.stage == 'merge'
+              ? 'Hisse jor kar file bana rahi hai... (${fmtBytes(item.total)})'
+              : item.pct != null
               ? (item.stage == 'convert'
                   ? 'H.264 mein convert: ${(item.pct! * 100).toStringAsFixed(0)}%'
                   : item.total > 0
@@ -140,7 +142,7 @@ class _Tile extends StatelessWidget {
             ],
           ),
           // IDM jaisa: har hissa apni alag patti - parallel download nazar aaye
-          if (item.active && !item.held && item.status == DlStatus.downloading &&
+          if (item.active && !item.held && item.status == DlStatus.downloading && item.stage != 'merge' &&
               item.segNeed.length > 1 && item.segNeed.length == item.segGot.length) ...[
             const SizedBox(height: 6),
             Padding(
