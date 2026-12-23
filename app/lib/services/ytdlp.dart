@@ -125,18 +125,21 @@ class YtDlp {
       }
       throw Exception('Video ki details nahi mili');
     } on PlatformException catch (e) {
-      throw Exception(_nice(e.message ?? 'Video nahi mili'));
+      throw Exception(nice(e.message ?? 'Video nahi mili'));
     }
   }
 
-  static String _nice(String m) {
+  static String nice(String raw) {
+    // Har extractor error ke peeche yt-dlp apna lamba note lagata hai ("...Confirm you are on the latest version") -
+    // us note se pehle "YouTube ne roka" samajh liya jata tha, chahe site koi bhi ho
+    final m = raw.replaceAll(RegExp(r';?\s*please report this issue on[\s\S]*', caseSensitive: false), '').trim();
     final l = m.toLowerCase();
     // yt-dlp ki asal wajah (chhoti) bhi saath - taake pata chale kya hua
     var why = m.split('\n').map((x) => x.trim()).firstWhere((x) => x.isNotEmpty, orElse: () => '');
     why = why.replaceFirst(RegExp(r'^\[[^\]]+\]\s*[\w-]+:\s*'), '');
     if (why.length > 110) why = '${why.substring(0, 110)}…';
     final tail = why.isEmpty ? '' : '\n($why)';
-    if (l.contains('not a bot') || l.contains('confirm you')) {
+    if (l.contains('not a bot')) {
       return 'YouTube ne thori der ke liye rok diya (ek hi net se bahut requests). 2-3 minute baad dobara Grab karein.$tail';
     }
     if (l.contains('[twitter]') && l.contains('no video could be found')) {
@@ -150,6 +153,10 @@ class YtDlp {
     }
     if (l.contains('unable to download webpage') || l.contains('timed out') || l.contains('network')) {
       return 'Site se rabta nahi hua. Internet check karein ya Tor on kar ke try karein.';
+    }
+    if (l.contains('extractor error') || l.contains('unable to extract') || l.contains('no video formats')) {
+      return 'Is site ne apna page badal diya hai, is liye video nahi mil saki. NexGrab ke Browser tab mein ye page khol '
+          'kar video chalayein, wahan se download ho sakti hai.$tail';
     }
     return m;
   }
@@ -251,7 +258,7 @@ class YtDlp {
           onProgress?.call(p, 'download');
         });
       } catch (e) {
-        throw Exception(_nice('$e'.replaceFirst('Exception: ', '')));
+        throw Exception(nice('$e'.replaceFirst('Exception: ', '')));
       }
     }
     _wire();
@@ -271,7 +278,7 @@ class YtDlp {
         _infoJson.remove(_ik(url, proxy)); // purani maloomat kaam nahi aayi - agli dafa naye sire se
         return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress, alt: alt, fresh: true);
       }
-      throw Exception(_nice(e.message ?? 'Download nahi hua'));
+      throw Exception(nice(e.message ?? 'Download nahi hua'));
     } finally {
       _progress.remove(id);
     }
