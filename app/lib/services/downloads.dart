@@ -74,6 +74,7 @@ class DownloadItem {
   DateTime? _st;
   /// Khud dobara koshish kyun ho rahi hai (screen par asal wajah - "rabta toota" se kuch pata nahi chalta tha)
   String why = '';
+  bool single = false; // server kai connections kaat deta hai: ek hi se lo
   bool recheck = false; // pichli dafa storage ka masla tha: aaya hua data jaanch lo
   /// Net tootne par khud dobara koshish (max 3, Tor par 6)
   int tries = 0;
@@ -535,6 +536,25 @@ class Downloads extends ChangeNotifier {
       }
       if (!done) {
         item.parts = 1;
+        if (direct) {
+          final first = _whole.remove(item.id);
+          item.status = DlStatus.downloading;
+          _changed();
+          try {
+            final (path, size) = await streamInto(dio, url, (h) => item.path = nameFor(h),
+                headers: hdr, token: item.token, idle: idle!, first: first, onData: (got, total) {
+              item.received = got;
+              item.total = total;
+              _changed(force: false);
+            });
+            await File('$path.nxpart').rename(path);
+            item.received = item.total = size;
+          } catch (e) {
+            if (item.path.isNotEmpty) await _clearParts(item.path);
+            if (e is FileSystemException) throw Exception('Storage: file likhi nahi ja saki (${e.message}, code ${e.osError?.errorCode ?? 0})');
+            rethrow;
+          }
+        } else {
         await dio.download(
           url,
           (Headers h) {
@@ -551,6 +571,7 @@ class Downloads extends ChangeNotifier {
             _changed(force: false);
           },
         );
+        }
       }
       // Codec: video H.264 MP4 na ho to phone par badal do
       if (Settings.h264 && YtDlp.supported && RegExp(r'\.(webm|mkv|mov|avi|flv|3gp|ts|mp4|m4v)$', caseSensitive: false).hasMatch(item.path)) {
@@ -589,7 +610,9 @@ class Downloads extends ChangeNotifier {
           DioExceptionType.connectionError,
           DioExceptionType.unknown,
         ];
-        if (netTypes.contains(e.type) && !_netError(item.error)) item.error = 'Net ka rabta toot gaya: ${item.error}';
+        if (netTypes.contains(e.type) && e.response == null) {
+          item.error = 'File wale server ka rabta toot gaya (${item.why}). Dobara na chale to website se naya link lein.';
+        }
         _fallback(item);
       }
     } catch (e) {
@@ -628,6 +651,18 @@ class Downloads extends ChangeNotifier {
         .replaceAll('\n', ' ');
     if (t.length > 90) t = '${t.substring(0, 90)}…';
     return t;
+  }
+
+  /// "ZIP file", "Video"... asli naam se
+  static String kind(DownloadItem i) {
+    if (!const ['Video', 'File', 'Direct file', 'Web'].contains(i.platform)) return i.platform;
+    final n = (i.path.isNotEmpty ? i.path : i.title).toLowerCase();
+    final x = RegExp(r'\.([a-z0-9]{2,5})$').firstMatch(n)?.group(1) ?? '';
+    if (const ['zip', 'rar', '7z', 'apk', 'pdf', 'exe', 'iso', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv'].contains(x)) {
+      return '${x.toUpperCase()} file';
+    }
+    if (const ['mp3', 'm4a', 'wav', 'aac', 'flac', 'ogg'].contains(x)) return 'Audio';
+    return i.platform == 'Direct file' ? 'File' : i.platform;
   }
 
   static bool _netError(String e) {
@@ -876,13 +911,17 @@ class Downloads extends ChangeNotifier {
   }
 
   /// Range support ho to file ko N hisson mein parallel download karta hai.
+  final _whole = <String, Response<ResponseBody>?>{};
+
   Future<bool> _segmented(DownloadItem item, Dio dio, String url, String Function(Headers?) nameFor,
       {Map<String, String> hdr = const {}, Duration? idle}) async {
     int total = 0;
     String path = '';
+    Response<ResponseBody>? first; // pehla jawab: zaya mat karo, isi se data lo
     // Resume: pichli dafa ka size aur jagah (wahi file ho to hisse rakh lo)
     final prevTotal = item.total, prevPath = item.path;
     final has = prevPath.isNotEmpty && await File('$prevPath.parts').exists();
+    final fresh = !has && !(Uri.tryParse(url)?.host.contains('googlevideo.com') ?? false);
     Exception stop(int code) {
       item.why = 'server ne roka${code > 0 ? ' ($code)' : ''}';
       return Exception('Server ne download rok diya${code > 0 ? ' ($code)' : ''} - jo aa chuka wo mehfooz hai. '
@@ -899,7 +938,8 @@ class Downloads extends ChangeNotifier {
         options: Options(
           responseType: ResponseType.stream,
           receiveTimeout: idle,
-          headers: {...hdr, 'Range': 'bytes=0-0'},
+          // Nayi file: poori maango aur isi jawab se shuru karo. Kai file servers ka link ek hi dafa chalta hai.
+          headers: {...hdr, 'Range': fresh ? 'bytes=0-' : 'bytes=0-0', 'Accept-Encoding': 'identity'},
           validateStatus: (s) => s != null && s < 400,
         ),
         cancelToken: item.token,
@@ -907,7 +947,9 @@ class Downloads extends ChangeNotifier {
       final cr = r.headers.value('content-range') ?? '';
       try {
         // 200 = server poori file bhej raha hai: mat utaaro, bas band karo
-        if (r.statusCode == 206) {
+        if (fresh) {
+          first = r;
+        } else if (r.statusCode == 206) {
           await r.data?.stream.drain<void>();
         } else {
           await r.data?.stream.listen(null, onError: (_) {}).cancel();
@@ -915,6 +957,7 @@ class Downloads extends ChangeNotifier {
       } catch (_) {}
       if (r.statusCode != 206) {
         if (has) throw stop(r.statusCode ?? 0); // aaya hua data chhor kar zero se shuru mat karo
+        _whole[item.id] = first;
         return false;
       }
       item.resumable = true;
@@ -940,14 +983,16 @@ class Downloads extends ChangeNotifier {
     }
     if (total < 2 * 1024 * 1024) {
       if (has) throw stop(0);
+      _whole[item.id] = first;
       return false; // chhoti file: seedha
     }
     if (has && prevTotal == total) path = prevPath;
     if (items.any((o) => !identical(o, item) && o.running && o.path == path)) {
+      dropBody(first);
       throw Exception('Yehi file pehle se download ho rahi hai');
     }
 
-    final n = connectionsFor(real, Tor.I.isOn ? min(4, Settings.connections) : Settings.connections,
+    final n = item.single ? 1 : connectionsFor(real, Tor.I.isOn ? min(4, Settings.connections) : Settings.connections,
         shared: items.any((o) => !identical(o, item) && o.running && Uri.tryParse(o.url)?.host == Uri.tryParse(url)?.host));
     item.parts = n;
     // YouTube (googlevideo) 10MB ke tukre maangta hai. Baqi sab: poora hissa ek hi request mein (IDM jaisa) - data
@@ -1027,6 +1072,10 @@ class Downloads extends ChangeNotifier {
       item.recheck = false;
       await trimHoles(data, pl.segs);
     }
+    if (!pl.segs.any((x) => x.next == 0)) {
+      dropBody(first); // pehla tukra pehle se mojood
+      first = null;
+    }
     // Jagah pehle hi dekh lo: beech mein bhar jaye to data kharab ho sakta hai
     const spare = 150 * 1024 * 1024;
     var free = await Bg.free(data.parent.path);
@@ -1034,6 +1083,7 @@ class Downloads extends ChangeNotifier {
     String full() => 'Storage: phone mein jagah kam hai. Khaali: ${fmtBytes(max(0, free))}, is file ko abhi '
         '${fmtBytes(total - pl.received + spare)} chahiye. Jagah khaali karein phir ↻ dabayein (aaya hua data mehfooz hai).';
     if (free >= 0 && free < total - pl.received + spare) {
+      dropBody(first);
       item.path = path;
       item.total = total;
       await PlanSaver(meta, pl.toJson).save();
@@ -1066,9 +1116,11 @@ class Downloads extends ChangeNotifier {
     try {
       await pl.run(n, (sg, from, to) async {
         final had = sg.have;
+        final use = from == 0 ? first : null;
+        first = null; // sirf pehli request par
         try {
           await fetchInto(dio, real, data.path, sg, from, to,
-              headers: rh, token: all, idle: idle ?? const Duration(seconds: 60), onData: () {
+              first: use, headers: rh, token: all, idle: idle ?? const Duration(seconds: 60), onData: () {
             saver.tick();
             final now = fed = DateTime.now();
             item.why = '';
@@ -1121,6 +1173,7 @@ class Downloads extends ChangeNotifier {
           }
           if (f >= tries) {
             if (e is DioException && code > 0) rethrow;
+            item.single = true; // agli koshish browser ki tarah ek hi connection se
             throw Exception('Net ka rabta toot gaya: ${item.why}');
           }
           await Future.delayed(Duration(seconds: 1 + f * 2));

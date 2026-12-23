@@ -56,12 +56,18 @@ int connectionsFor(String url, int want, {bool shared = false}) {
 /// poora hone se pehle kuch bhi ho to 32 MB tak phenk diya jata tha.)
 Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int to,
     {Map<String, String> headers = const {}, CancelToken? token, Duration idle = const Duration(seconds: 60), void Function()? onData,
-    Duration every = const Duration(milliseconds: 800)}) async {
+    Duration every = const Duration(milliseconds: 800), Response<ResponseBody>? first}) async {
   final need = to - from + 1;
   // Hissa chalte chalte kaata ja sakta hai (doosra connection aage ka hissa le le): naye aakhir par ruk jao
   int last() => min(to, sg.end);
   // Pehle file kholo, phir server se maango: file na khule to server ko bekaar mein baar baar na khatkhatao
-  final out = await BigFile.open(file);
+  final BigFile out;
+  try {
+    out = await BigFile.open(file);
+  } catch (_) {
+    dropBody(first);
+    rethrow;
+  }
   final buf = BytesBuilder(copy: true);
   var flushed = DateTime.now();
   Future<void> flush() async {
@@ -73,7 +79,7 @@ Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int t
   }
 
   try {
-  final r = await dio.get<ResponseBody>(url,
+  final r = first ?? await dio.get<ResponseBody>(url,
       cancelToken: token,
       options: Options(
         responseType: ResponseType.stream,
@@ -143,6 +149,93 @@ Future<void> trimHoles(File f, Iterable<Seg> segs, {int back = 32 << 20}) async 
     }
   } finally {
     await raf.close();
+  }
+}
+
+/// Jawab nahi chahiye: connection band
+void dropBody(Response<ResponseBody>? r) {
+  try {
+    r?.data?.stream.listen(null, onError: (_) {}).cancel().catchError((_) {});
+  } catch (_) {}
+}
+
+/// Server ne file ki jagah web page bheja (link purana / ek dafa wala)
+class PageNotFile implements Exception {
+  @override
+  String toString() => 'Link ki muddat khatam ho gayi hai: site ne file ki jagah web page bheja. '
+      'Website par ja kar dobara Download dabayein.';
+}
+
+/// Jo server hisson mein file nahi deta: browser ki tarah EK request, shuru se aakhir tak.
+/// [first] = jo jawab pehle hi aa chuka wohi istemal hota hai (kai links ek hi dafa chalte hain, dobara maango to
+/// server connection kaat deta hai). Beech mein toote to pehle wahin se maangta hai, na mile to naye sire se.
+/// [onHead]: naam tay karo aur file ka raasta do. Poora hone par us raaste par (.nxpart) file tayyar.
+Future<(String, int)> streamInto(Dio dio, String url, String Function(Headers h) onHead,
+    {Map<String, String> headers = const {},
+    CancelToken? token,
+    Duration idle = const Duration(seconds: 60),
+    Response<ResponseBody>? first,
+    int tries = 4,
+    Duration pause = const Duration(seconds: 2),
+    void Function(int got, int total)? onData}) async {
+  var r = first;
+  var got = 0, total = 0, bad = 0;
+  var path = '';
+  while (true) {
+    final had = got;
+    BigFile? f;
+    try {
+      r ??= await dio.get<ResponseBody>(url,
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.stream,
+            receiveTimeout: idle,
+            validateStatus: (s) => s != null && s < 400,
+            headers: {...headers, 'Accept-Encoding': 'identity', if (got > 0) 'Range': 'bytes=$got-'},
+          ));
+      final cr = RegExp(r'bytes\s+(\d+)-\d+/(\d+)').firstMatch(r.headers.value('content-range') ?? '');
+      if (r.statusCode != 206 || cr == null || int.parse(cr.group(1)!) != got) got = 0;
+      total = cr != null ? int.parse(cr.group(2)!) : (int.tryParse(r.headers.value('content-length') ?? '') ?? 0);
+      if (path.isEmpty) path = onHead(r.headers);
+      if ((r.headers.value('content-type') ?? '').contains('text/html') && !path.toLowerCase().contains('.htm')) {
+        dropBody(r);
+        throw PageNotFile();
+      }
+      f = await BigFile.open('$path.nxpart');
+      await f.truncate(got);
+      final buf = BytesBuilder(copy: true);
+      var at = DateTime.now();
+      Future<void> flush() async {
+        final b = buf.takeBytes();
+        await f!.write(b, got);
+        got += b.length;
+        at = DateTime.now();
+        onData?.call(got, total);
+      }
+
+      final body = r.data!.stream;
+      r = null;
+      try {
+        await for (final b in body.timeout(idle)) {
+          if (token?.isCancelled ?? false) throw token!.cancelError!;
+          buf.add(b);
+          if (buf.length >= 1 << 20 || DateTime.now().difference(at).inMilliseconds >= 500) await flush();
+        }
+      } finally {
+        await flush();
+      }
+      if (total > 0 && got < total) throw const SocketException('Rabta beech mein toot gaya');
+      await f.close();
+      return (path, got);
+    } catch (e) {
+      r = null;
+      await f?.close();
+      if ((token?.isCancelled ?? false) || e is PageNotFile || e is FileSystemException) rethrow;
+      if (e is DioException && e.response != null) rethrow; // server ne saaf mana kiya
+      if (got > had) bad = 0;
+      if (++bad >= tries) rethrow;
+      await Future.delayed(pause * bad);
+    }
   }
 }
 

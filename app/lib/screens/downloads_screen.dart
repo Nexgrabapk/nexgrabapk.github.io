@@ -140,7 +140,7 @@ class _Tile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                     const SizedBox(height: 2),
-                    Text('${item.platform} • ${item.quality}',
+                    Text('${Downloads.kind(item)} • ${item.quality}',
                         style: TextStyle(color: NX.muted, fontSize: 11.5)),
                     Text(status2,
                         maxLines: item.status == DlStatus.failed ? 6 : 4,
@@ -196,7 +196,12 @@ class _Tile extends StatelessWidget {
     return InkWell(borderRadius: BorderRadius.circular(14), onTap: () => PcDialogs.showProgress(item), child: card);
   }
 
-  Widget _ph() => Container(color: NX.card2, child: Icon(Icons.movie_rounded, color: NX.muted, size: 20));
+  Widget _ph() => Container(color: NX.card2, child: Icon(switch (Downloads.kind(item)) {
+        'ZIP file' || 'RAR file' || '7Z file' => Icons.folder_zip_rounded,
+        'Audio' => Icons.music_note_rounded,
+        final k when k.toLowerCase().endsWith('file') => Icons.insert_drive_file_rounded,
+        _ => Icons.movie_rounded,
+      }, color: NX.muted, size: 20));
 
   Widget _actions(BuildContext context) {
     if (item.held && item.status == DlStatus.queued) {

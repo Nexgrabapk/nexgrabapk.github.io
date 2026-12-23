@@ -196,8 +196,7 @@ class BrowserScreenState extends State<BrowserScreen> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(NX.bg)
       // Asli Chrome jaisa (WebView wala "wv" nahi) - Instagram/Google login rokte nahi
-      ..setUserAgent('Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) '
-          'Chrome/131.0.0.0 Mobile Safari/537.36')
+      ..setUserAgent(_ua)
       ..addJavaScriptChannel('NexGrab', onMessageReceived: (m) {
         try {
           final j = jsonDecode(m.message) as Map;
@@ -330,10 +329,24 @@ class BrowserScreenState extends State<BrowserScreen> {
     }
   }
 
-  void _download(PageMedia m) {
+  static const _ua = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) '
+          'Chrome/131.0.0.0 Mobile Safari/537.36';
+
+  Future<void> _download(PageMedia m) async {
     if (m.type == 'page') {
       widget.onGrab(m.url);
       return;
+    }
+    // File server ko wohi pehchan do jo is browser ki hai (cookies + page), warna wo connection kaat deta hai.
+    // Social sites ke account ki cookies kabhi nahi.
+    if (Downloads.extraHeaders[m.url] == null) {
+      final ref = _tab?.url ?? '';
+      final ck = Api.noTor(m.url) ? '' : await Bg.cookies(m.url);
+      Downloads.extraHeaders[m.url] = {
+        'User-Agent': _ua,
+        if (ck.isNotEmpty) 'Cookie': ck,
+        if (ref.startsWith('http')) 'Referer': ref,
+      };
     }
     final info = Api.directInfo(m.url,
         name: m.name.isEmpty ? null : m.name,

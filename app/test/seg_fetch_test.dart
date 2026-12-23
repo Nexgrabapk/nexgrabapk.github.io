@@ -251,4 +251,75 @@ void main() {
     await d.delete(recursive: true);
     await expectLater(BigFile.open('/nahi/hai/x'), throwsA(isA<FileSystemException>()));
   });
+
+  group('ek dafa wala link / hisson ke baghair server', () {
+    late HttpServer s;
+    late Directory d;
+    var hits = 0;
+    setUp(() async {
+      hits = 0;
+      d = await Directory.systemTemp.createTemp('st');
+      s = await HttpServer.bind('127.0.0.1', 0);
+    });
+    tearDown(() async {
+      await s.close(force: true);
+      await d.delete(recursive: true);
+    });
+    Future<Response<ResponseBody>> ask(String range) => dio.get<ResponseBody>('http://127.0.0.1:${s.port}/a.zip',
+        options: Options(responseType: ResponseType.stream, headers: {'Range': range}));
+
+    test('pehla jawab hi file ban jata hai: server ko dobara request nahi', () async {
+      s.listen((r) async {
+        if (++hits > 1) {
+          (await r.response.detachSocket(writeHeaders: false)).destroy(); // link kharch ho gaya
+          return;
+        }
+        r.response.contentLength = blob.length; // 200, range ka lihaz nahi
+        r.response.add(blob);
+        await r.response.close();
+      });
+      final (p, n) = await streamInto(dio, 'http://127.0.0.1:${s.port}/a.zip', (_) => '${d.path}/a.zip', first: await ask('bytes=0-'));
+      expect((n, hits), (blob.length, 1));
+      expect(await File('$p.nxpart').readAsBytes(), blob);
+    });
+
+    test('hisson wala server: pehla jawab pehle hisse mein lagta hai', () async {
+      final f = '${d.path}/b';
+      final r = Response<ResponseBody>(
+          requestOptions: RequestOptions(),
+          statusCode: 206,
+          headers: Headers.fromMap({'content-range': ['bytes 0-${total - 1}/$total'], 'content-length': ['$total']}),
+          data: ResponseBody(Stream.fromIterable([for (var i = 0; i < total; i += 5000) Uint8List.sublistView(blob, i, min(total, i + 5000))]), 206));
+      final sg = Seg(0, 99999, 'a');
+      await fetchInto(dio, 'http://127.0.0.1:1/nahi', f, sg, 0, 99999, first: r);
+      expect(sg.done, true);
+      expect(await File(f).readAsBytes(), blob.sublist(0, 100000));
+    });
+
+    test('beech mein toote: wahin se dobara', () async {
+      s.listen((r) async {
+        final from = int.parse(RegExp(r'(\d+)-').firstMatch(r.headers.value('range') ?? '0-')!.group(1)!);
+        final cut = ++hits < 3;
+        r.response.statusCode = 206;
+        r.response.headers.set('content-range', 'bytes $from-${total - 1}/$total');
+        r.response.contentLength = total - from;
+        final sock = await r.response.detachSocket();
+        sock.add(cut ? blob.sublist(from, from + 1000000) : blob.sublist(from));
+        await sock.flush();
+        await sock.close();
+      });
+      final (p, _) = await streamInto(dio, 'http://127.0.0.1:${s.port}/a.zip', (_) => '${d.path}/a.zip', pause: Duration.zero);
+      expect(await File('$p.nxpart').readAsBytes(), blob);
+      expect(hits, 3);
+    });
+
+    test('file ki jagah web page: saaf baat, html ko zip bana kar save nahi', () async {
+      s.listen((r) async {
+        r.response.headers.contentType = ContentType.html;
+        r.response.write('<html>expired</html>');
+        await r.response.close();
+      });
+      await expectLater(streamInto(dio, 'http://127.0.0.1:${s.port}/a.zip', (_) => '${d.path}/a.zip'), throwsA(isA<PageNotFile>()));
+    });
+  });
 }
