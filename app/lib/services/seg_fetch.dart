@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import 'big_file.dart';
 import 'seg_plan.dart';
 
 /// Server ne maanga hua hissa nahi diya (poori file ya login page bhej diya)
@@ -53,10 +55,24 @@ int connectionsFor(String url, int want, {bool shared = false}) {
 /// net toote, Pause ho ya app maari jaye - jo aa chuka wo aa chuka. (Pehle tukra alag file mein aata tha aur
 /// poora hone se pehle kuch bhi ho to 32 MB tak phenk diya jata tha.)
 Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int to,
-    {Map<String, String> headers = const {}, CancelToken? token, Duration idle = const Duration(seconds: 60), void Function()? onData}) async {
+    {Map<String, String> headers = const {}, CancelToken? token, Duration idle = const Duration(seconds: 60), void Function()? onData,
+    Duration every = const Duration(milliseconds: 800)}) async {
   final need = to - from + 1;
   // Hissa chalte chalte kaata ja sakta hai (doosra connection aage ka hissa le le): naye aakhir par ruk jao
   int last() => min(to, sg.end);
+  // Pehle file kholo, phir server se maango: file na khule to server ko bekaar mein baar baar na khatkhatao
+  final out = await BigFile.open(file);
+  final buf = BytesBuilder(copy: true);
+  var flushed = DateTime.now();
+  Future<void> flush() async {
+    if (buf.isEmpty) return;
+    final b = buf.takeBytes();
+    await out.write(b, sg.next);
+    sg.have += b.length; // likhne ke BAAD
+    flushed = DateTime.now();
+  }
+
+  try {
   final r = await dio.get<ResponseBody>(url,
       cancelToken: token,
       options: Options(
@@ -77,20 +93,22 @@ Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int t
   }
   // Kuch server "X-Y" ka aakhir nazarandaz kar ke file ke aakhir tak bhejte hain: zaroorat poori hote hi band
   final len = int.tryParse(r.headers.value('content-length') ?? '') ?? -1;
-  final raf = await File(file).open(mode: FileMode.append); // append + setPosition = kahin bhi likho, mitao kuch nahi
   try {
-    await raf.setPosition(from);
     await for (final b in body.timeout(idle)) {
-      final n = min(b.length, last() - sg.next + 1);
+      final n = min(b.length, last() - sg.next - buf.length + 1);
       if (n > 0) {
-        await raf.writeFrom(b, 0, n);
-        sg.have += n; // likhne ke BAAD
+        buf.add(n == b.length ? b : Uint8List.sublistView(b, 0, n));
+        final full = sg.next + buf.length > last();
+        if (full || buf.length >= 1 << 20 || DateTime.now().difference(flushed) >= every) await flush();
         onData?.call();
       }
-      if (sg.next > last() && (len != need || last() < to)) break;
+      if (sg.next + buf.length > last() && (len != need || last() < to)) break;
     }
   } finally {
-    await raf.close();
+    await flush(); // connection toota ho to bhi jo aa chuka wo rakho
+  }
+  } finally {
+    await out.close();
   }
   if (sg.next <= last()) throw const SocketException('Rabta beech mein toot gaya');
 }

@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'api.dart';
 import 'bg.dart';
+import 'big_file.dart';
 import 'leftovers.dart';
 import 'local_extract.dart';
 import 'seg_fetch.dart';
@@ -974,20 +975,19 @@ class Downloads extends ChangeNotifier {
         try {
           item.stage = 'merge';
           _changed();
-          final raf = await data.open(mode: FileMode.write);
+          final big = await BigFile.open(data.path);
           try {
-            await raf.truncate(total);
+            await big.truncate(total);
             for (final x in old.segs) {
               final pf = File(x.file);
               if (x.have <= 0 || !await pf.exists()) continue;
-              await raf.setPosition(x.start);
               final src = await pf.open();
               try {
                 var left = x.have;
                 while (left > 0) {
                   final b = await src.read(left < (1 << 20) ? left : (1 << 20));
                   if (b.isEmpty) break;
-                  await raf.writeFrom(b);
+                  await big.write(b, x.start + x.have - left);
                   left -= b.length;
                 }
               } finally {
@@ -995,7 +995,7 @@ class Downloads extends ChangeNotifier {
               }
             }
           } finally {
-            await raf.close();
+            await big.close();
           }
           for (final x in old.segs) {
             try {
@@ -1015,11 +1015,11 @@ class Downloads extends ChangeNotifier {
       await _clearParts(path);
       plan = SegPlan.fresh(total, n, chunk, fileFor, span: span);
       // Poori jagah pehle se (file total size ki) - har hissa seedha apni jagah
-      final raf = await data.open(mode: FileMode.write);
+      final big = await BigFile.open(data.path);
       try {
-        await raf.truncate(total);
+        await big.truncate(total);
       } finally {
-        await raf.close();
+        await big.close();
       }
     }
     final pl = plan;

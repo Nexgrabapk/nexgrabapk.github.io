@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexgrab/services/big_file.dart';
 import 'package:nexgrab/services/seg_fetch.dart';
 import 'package:nexgrab/services/seg_plan.dart';
 
@@ -82,7 +83,7 @@ void main() {
         final had = s.have;
         try {
           await fetchInto(dio, srv.url, data.path, s, a, b,
-              token: token, idle: const Duration(seconds: 5), onData: () => saver?.tick(const Duration(milliseconds: 20)));
+              token: token, idle: const Duration(seconds: 5), every: Duration.zero, onData: () => saver?.tick(const Duration(milliseconds: 20)));
         } catch (e) {
           if (token?.isCancelled ?? false) rethrow;
           final code = e is DioException ? e.response?.statusCode : e is NoRange ? 403 : 0;
@@ -226,5 +227,28 @@ void main() {
     expect(finalRefusal('max_concurrent_downloads'), isNull);
     expect(connectionsFor('https://pixeldrain.dev/api/file/abc', 8), 2);
     expect(connectionsFor('https://example.com/a.zip', 8), 8);
+  });
+
+  test('2 GB aur 4 GB se bari file: dobara khulti hai, sahi jagah likhti hai, baqi data nahi mitta', () async {
+    final d = await Directory.systemTemp.createTemp('big');
+    final f = File('${d.path}/x');
+    const size = 5000000000;
+    var b = await BigFile.open(f.path);
+    await b.truncate(size);
+    await b.write(Uint8List.fromList([1, 2, 3]), 10);
+    await b.close();
+    b = await BigFile.open(f.path); // resume
+    await b.write(Uint8List.fromList([4, 5, 6]), 2300000000);
+    await b.write(Uint8List.fromList([7, 8, 9]), size - 3);
+    await b.close();
+    expect(await f.length(), size);
+    final r = await f.open();
+    for (final (at, v) in [(10, [1, 2, 3]), (2300000000, [4, 5, 6]), (size - 3, [7, 8, 9])]) {
+      await r.setPosition(at);
+      expect(await r.read(3), v);
+    }
+    await r.close();
+    await d.delete(recursive: true);
+    await expectLater(BigFile.open('/nahi/hai/x'), throwsA(isA<FileSystemException>()));
   });
 }
