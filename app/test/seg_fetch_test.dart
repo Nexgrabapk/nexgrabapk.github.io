@@ -14,7 +14,7 @@ final blob = Uint8List.fromList(List.generate(total, (i) => (i * 31 + (i >> 8) *
 /// Kharab server: beech mein connection torta hai, zyada connections par 403, kabhi range ka aakhir nazarandaz
 class Bad {
   late HttpServer s;
-  int now = 0, limit = 99, breakEvery = 0, n = 0;
+  int now = 0, refused = 0, limit = 99, breakEvery = 0, n = 0;
   bool ignoreEnd = false, noRange = false, dead = false;
   Duration slow = const Duration(milliseconds: 2);
   String get url => 'http://127.0.0.1:${s.port}/f.bin';
@@ -24,6 +24,7 @@ class Bad {
       final id = ++n;
       final r = q.response;
       if (dead || now >= limit) {
+        refused++;
         r.statusCode = 403;
         await r.close();
         return;
@@ -88,7 +89,7 @@ void main() {
           if (code == 403) throw SegDrop(e);
           if (s.have == had) await Future.delayed(const Duration(milliseconds: 5));
         }
-      }, rest: (_) => const Duration(milliseconds: 30));
+      }, rest: (_, __) => const Duration(milliseconds: 30));
 
   test('connection beech mein tootein: file poori aur byte-byte sahi, kuch dobara nahi', () async {
     srv.breakEvery = 3;
@@ -164,5 +165,34 @@ void main() {
     srv.noRange = false;
     await go(p);
     expect(await data.readAsBytes(), blob);
+  });
+
+  test('sakht server (2 connections): dono chalte rahein, server ko baar baar na khatkhataye, file sahi', () async {
+    srv.limit = 2;
+    srv.slow = const Duration(milliseconds: 6);
+    // span 0 = poora hissa ek request mein, chalte chalte kaatna bhi
+    final p = SegPlan.fresh(total, 4, chunk ~/ 2, f, span: 0);
+    await p.run(4, (s, a, b) async {
+      try {
+        await fetchInto(dio, srv.url, data.path, s, a, b);
+      } on DioException catch (e) {
+        throw SegDrop(e);
+      }
+    }, rest: (_, all) => Duration(milliseconds: all ? 50 : 400));
+    expect(await data.readAsBytes(), blob);
+    expect(srv.refused, lessThan(8), reason: 'v2.0.5 yahan server ko lagatar khatkhatata tha');
+    expect(srv.n, lessThan(25), reason: 'requests kam honi chahiye');
+  });
+
+  test('user ruk jaye jab sab connections aaram mein hon: foran ruke', () async {
+    srv.dead = true;
+    final token = CancelToken();
+    final p = SegPlan.fresh(total, 4, chunk, f, span: 0);
+    Timer(const Duration(milliseconds: 200), () => token.cancel('user'));
+    final w = Stopwatch()..start();
+    await expectLater(
+        p.run(4, (s, a, b) async => throw SegDrop('403'), rest: (_, __) => const Duration(minutes: 5), stop: token.whenCancel),
+        throwsA(isA<DioException>()));
+    expect(w.elapsed.inSeconds, lessThan(3));
   });
 }

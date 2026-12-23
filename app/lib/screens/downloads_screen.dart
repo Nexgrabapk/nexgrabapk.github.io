@@ -8,6 +8,7 @@ import '../desktop/pc_dialogs.dart';
 import '../services/downloads.dart';
 import '../services/ytdlp.dart';
 import '../theme.dart';
+import '../widgets_leftover.dart';
 import '../widgets/nx_thumb.dart';
 
 class DownloadsScreen extends StatelessWidget {
@@ -27,6 +28,7 @@ class DownloadsScreen extends StatelessWidget {
                 Icon(Icons.download_for_offline_outlined, size: 56, color: NX.muted),
                 SizedBox(height: 8),
                 Text('Abhi koi download nahi', style: TextStyle(color: NX.muted)),
+                const Padding(padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8), child: LeftoverBar()),
               ],
             ),
           );
@@ -37,7 +39,8 @@ class DownloadsScreen extends StatelessWidget {
           separatorBuilder: (_, i) => const SizedBox(height: 8),
           itemBuilder: (context, i) {
             if (i == 0) {
-              return Row(
+              return Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(
                 children: [
                   Text('${items.length} files', style: TextStyle(color: NX.muted, fontSize: 12)),
                   const Spacer(),
@@ -48,7 +51,9 @@ class DownloadsScreen extends StatelessWidget {
                     label: const Text('Clear list', style: TextStyle(fontSize: 12)),
                   ),
                 ],
-              );
+              ),
+              const LeftoverBar(),
+              ]);
             }
             return _Tile(item: items[i - 1]);
           },
@@ -73,6 +78,9 @@ class _Tile extends StatelessWidget {
       final t = sec >= 3600 ? '${sec ~/ 3600} ghante ${(sec % 3600) ~/ 60} min' : sec >= 60 ? '${sec ~/ 60} min' : '$sec sec';
       b.write(' • $t baqi');
     }
+    if (item.status == DlStatus.downloading && !item.isYtdlp && item.speed == 0 && item.why.isNotEmpty) {
+      b.write('\nThora ruk kar khud chalegi: ${item.why}');
+    }
     // 0% par atka lage to asal haal dikhao (kya chal raha hai)
     final ln = YtDlp.lines[item.id];
     if (item.active && item.isYtdlp && (item.pct ?? 0) < 0.005 && ln != null) b.write('\n$ln');
@@ -82,7 +90,10 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (String status, Color color) = switch (item.status) {
-      DlStatus.queued => (item.tries > 0 ? 'Rabta toota - naye raaste se dobara (${item.tries})...' : 'Line mein hai (baqi downloads ke baad)...', NX.muted),
+      DlStatus.queued => (item.tries > 0
+          ? 'Ruka: ${item.why.isEmpty ? 'net ka rabta toota' : item.why}\nKhud wahin se dobara'
+              '${item.retryAt != null && item.retryAt!.difference(DateTime.now()).inSeconds > 20 ? ' (${(item.retryAt!.difference(DateTime.now()).inSeconds / 60).ceil()} min mein)' : ''} - koshish ${item.tries}'
+          : 'Line mein hai (baqi downloads ke baad)...', NX.muted),
       DlStatus.preparing => ('Tayyar ho raha hai...', NX.violet),
       DlStatus.downloading => (
           item.stage == 'merge'
@@ -132,7 +143,7 @@ class _Tile extends StatelessWidget {
                     Text('${item.platform} • ${item.quality}',
                         style: TextStyle(color: NX.muted, fontSize: 11.5)),
                     Text(status2,
-                        maxLines: 3,
+                        maxLines: item.status == DlStatus.failed ? 6 : 4,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: color, fontSize: 11.5)),
                   ],
@@ -299,17 +310,19 @@ Future<void> shareItem(BuildContext context, DownloadItem item) async {
 Future<void> askRemove(BuildContext context, List<DownloadItem> list) async {
   if (list.isEmpty) return;
   final hasFile = list.any((e) => e.status == DlStatus.done && e.path.isNotEmpty);
+  // Namukammal downloads ka jo data aa chuka hai wo bhi mitega - saaf batao
+  final part = list.where((e) => e.status != DlStatus.done && e.received > 0).fold(0, (a, e) => a + e.received);
   final choice = await showDialog<String>(
     context: context,
     builder: (c) => AlertDialog(
       backgroundColor: NX.card,
       title: Text(list.length == 1 ? 'Hatana hai?' : '${list.length} items hatane hain?'),
-      content: Text(hasFile
+      content: Text((part > 0 ? 'Adhoora data (${fmtBytes(part)}) phone se mit jayega.\n\n' : '') + (hasFile
           ? 'Sirf NexGrab ki list se hatana hai, ya phone se file bhi delete karni hai?'
-          : 'NexGrab ki list se hata dein?'),
+          : 'NexGrab ki list se hata dein?')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(c, 'list'), child: const Text('Sirf list se')),
+        TextButton(onPressed: () => Navigator.pop(c, 'list'), child: Text(hasFile ? 'Sirf list se' : 'Hata dein')),
         if (hasFile)
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: NX.red),

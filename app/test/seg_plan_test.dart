@@ -95,7 +95,7 @@ void main() {
       }
       got.add((from, to));
       s.have += to - from + 1;
-    }, rest: (_) => const Duration(milliseconds: 3));
+    }, rest: (_, __) => const Duration(milliseconds: 3));
     expect(plan.complete, isTrue);
     checkCover(got, total);
   });
@@ -109,7 +109,7 @@ void main() {
         await Future.delayed(const Duration(milliseconds: 1));
         if (++n > 9) throw SegDrop('403');
         s.have += to - from + 1;
-      }, rest: (_) => const Duration(milliseconds: 1)),
+      }, rest: (_, __) => const Duration(milliseconds: 1)),
       throwsA(isA<SegStalled>()),
     );
     expect(plan.received, greaterThan(0));

@@ -21,6 +21,8 @@ class NoRange implements Exception {
 Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int to,
     {Map<String, String> headers = const {}, CancelToken? token, Duration idle = const Duration(seconds: 60), void Function()? onData}) async {
   final need = to - from + 1;
+  // Hissa chalte chalte kaata ja sakta hai (doosra connection aage ka hissa le le): naye aakhir par ruk jao
+  int last() => min(to, sg.end);
   final r = await dio.get<ResponseBody>(url,
       cancelToken: token,
       options: Options(
@@ -41,23 +43,21 @@ Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int t
   // Kuch server "X-Y" ka aakhir nazarandaz kar ke file ke aakhir tak bhejte hain: zaroorat poori hote hi band
   final len = int.tryParse(r.headers.value('content-length') ?? '') ?? -1;
   final raf = await File(file).open(mode: FileMode.append); // append + setPosition = kahin bhi likho, mitao kuch nahi
-  var left = need;
   try {
     await raf.setPosition(from);
     await for (final b in body.timeout(idle)) {
-      final n = min(b.length, left);
+      final n = min(b.length, last() - sg.next + 1);
       if (n > 0) {
         await raf.writeFrom(b, 0, n);
-        left -= n;
         sg.have += n; // likhne ke BAAD
         onData?.call();
       }
-      if (left == 0 && len != need) break;
+      if (sg.next > last() && (len != need || last() < to)) break;
     }
   } finally {
     await raf.close();
   }
-  if (left > 0) throw const SocketException('Rabta beech mein toot gaya');
+  if (sg.next <= last()) throw const SocketException('Rabta beech mein toot gaya');
 }
 
 /// Naqsha (.parts) likhne wala: ek waqt mein ek hi likhai, aur pehle alag file phir naam badal kar -

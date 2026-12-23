@@ -42,13 +42,17 @@ class Seg {
 class SegPlan {
   final int total;
   final int chunk;
+
+  /// Ek request mein kitna maangna hai. 0 = poora hissa ek hi request mein (IDM jaisa: server par kam requests,
+  /// warna GBs ki file par sau se zyada requests jati thin aur server rok deta tha)
+  final int span;
   final List<Seg> segs;
   final String Function(int index) fileFor;
   int _nextIndex;
 
-  SegPlan._(this.total, this.chunk, this.segs, this.fileFor, this._nextIndex);
+  SegPlan._(this.total, this.chunk, this.span, this.segs, this.fileFor, this._nextIndex);
 
-  factory SegPlan.fresh(int total, int n, int chunk, String Function(int index) fileFor) {
+  factory SegPlan.fresh(int total, int n, int chunk, String Function(int index) fileFor, {int? span}) {
     final size = (total / n).ceil();
     final segs = <Seg>[];
     for (var i = 0; i < n; i++) {
@@ -56,11 +60,11 @@ class SegPlan {
       if (s >= total) break;
       segs.add(Seg(s, min(total - 1, s + size - 1), fileFor(i)));
     }
-    return SegPlan._(total, chunk, segs, fileFor, segs.length);
+    return SegPlan._(total, chunk, span ?? chunk, segs, fileFor, segs.length);
   }
 
   /// Pichli dafa ka naqsha (resume). [haveOf] = har part file ka maujooda size.
-  static SegPlan? fromJson(String raw, int total, int chunk, String Function(int index) fileFor, int Function(String file) haveOf) {
+  static SegPlan? fromJson(String raw, int total, int chunk, String Function(int index) fileFor, int Function(String file) haveOf, {int? span}) {
     try {
       final j = jsonDecode(raw) as Map<String, dynamic>;
       if (j['t'] != total) return null;
@@ -71,7 +75,7 @@ class SegPlan {
         segs.add(s);
       }
       if (!_covers(segs, total)) return null;
-      return SegPlan._(total, chunk, segs, fileFor, (j['n'] as int?) ?? segs.length);
+      return SegPlan._(total, chunk, span ?? chunk, segs, fileFor, (j['n'] as int?) ?? segs.length);
     } catch (_) {
       return null;
     }
@@ -97,10 +101,14 @@ class SegPlan {
   (int, int)? nextRange(Seg s) {
     if (s.done) return null;
     final from = s.next;
-    final to = min(s.end, from + chunk - 1);
+    final to = span > 0 ? min(s.end, from + span - 1) : s.end;
     s.inflightTo = to;
     return (from, to);
   }
+
+  /// Hissa kahan se aage kaata ja sakta hai. Poora hissa ek request mein ho to abhi ki jagah se aage (fetch khud
+  /// naye aakhir par ruk jata hai), warna mangwaye hue tukre se aage.
+  int _cutFrom(Seg s) => span > 0 ? max(s.next, s.inflightTo + 1) : s.next;
 
   /// Khaali worker ke liye kaam: pehle koi adhoora hissa jis par koi na laga ho, warna sab se bara bacha hua
   /// hissa aadha kar ke us ka doosra aadha. Kaam na ho to null.
@@ -115,7 +123,7 @@ class SegPlan {
     var bestLeft = 0;
     for (final s in segs) {
       if (!s.busy || s.done) continue;
-      final from = max(s.next, s.inflightTo + 1); // jo abhi mangwaya ja raha hai us se aage
+      final from = _cutFrom(s);
       final left = s.end - from + 1;
       if (left > bestLeft) {
         best = s;
@@ -124,7 +132,7 @@ class SegPlan {
     }
     // Chhote bache hisse ko kaatne ka faida nahi (do tukron se kam)
     if (best == null || bestLeft < 2 * chunk) return null;
-    final from = max(best.next, best.inflightTo + 1);
+    final from = _cutFrom(best);
     final mid = from + bestLeft ~/ 2;
     final n = Seg(mid, best.end, fileFor(_nextIndex++));
     best.end = mid - 1;
@@ -133,59 +141,124 @@ class SegPlan {
     return n;
   }
 
-  /// [workers] connections chalao. [fetch] tukra (from..to) laye aur `s.have` barhaye.
-  /// Server kisi connection ko roke ([SegDrop]) to wo connection [rest] jitna aaram kar ke WAPAS aata hai - pehle
-  /// hamesha ke liye band ho jata tha aur speed girti jati thi. Lagatar itni rukawatein ke koi bhi na chale: [SegStalled].
+  /// [workers] tak connections chalao. [fetch] tukra (from..to) laye aur `s.have` barhaye.
+  ///
+  /// Server connection roke ([SegDrop]):
+  ///  - doosre connections chal rahe hon to utne par hi raazi raho, aur [rest] (all: false) ke baad sirf EK aur aazmao
+  ///  - koi bhi na chal raha ho to sab ruk jao, [rest] (all: true) ke baad sirf EK connection se dobara
+  /// Server ko baar baar khatkhatane se wo poora IP rok deta hai. [quiet] dafa lagatar kuch na mile: [SegStalled].
   Future<void> run(int workers, Future<void> Function(Seg s, int from, int to) fetch,
-      {void Function()? onChange, Duration Function(int n)? rest}) async {
+      {void Function()? onChange,
+      Duration Function(int n, bool all)? rest,
+      int quiet = 6,
+      void Function()? abort,
+      Future<Object>? stop}) {
     final n = max(1, workers);
-    final wait = rest ?? (int k) => Duration(seconds: 20 * min(k, 3));
-    Object? err;
+    final wait = rest ??
+        (int k, bool all) => all
+            ? Duration(seconds: const [20, 45, 90, 180, 300][min(k, 5) - 1])
+            : Duration(seconds: min(600, 90 * (1 << min(k - 1, 3))));
+    final out = Completer<void>();
+    var allowed = n, active = 0, silent = 0, refused = 0;
+    var mark = received; // pichli poori rukawat par kitna aa chuka tha
+    var closing = false, resting = false;
+    Object? err, dropped;
     StackTrace? st;
-    Object? dropped;
-    var drops = 0; // lagatar rukawatein (koi bhi data aaye to zero)
-    final over = Completer<void>();
-    void finish() {
-      if (!over.isCompleted) over.complete();
-    }
+    Timer? timer;
 
-    Future<void> worker() async {
-      var mine = 0;
-      while (err == null && drops < 2 * n) {
-        final s = take();
-        if (s == null) return;
-        onChange?.call();
-        while (err == null) {
-          final r = nextRange(s);
-          if (r == null) break;
-          final had = s.have;
-          try {
-            await fetch(s, r.$1, r.$2);
-            if (s.have > had) drops = mine = 0;
-          } on SegDrop catch (e) {
-            if (s.have > had) drops = mine = 0;
-            dropped = e.cause;
-            drops++;
-            mine++;
-            break;
-          } catch (e, t) {
-            err ??= e;
-            st ??= t;
-            break;
-          }
-        }
-        s.busy = false;
-        onChange?.call();
-        if (complete || err != null || drops >= 2 * n) {
-          finish();
-          return;
-        }
-        if (mine > 0) await Future.any([Future<void>.delayed(wait(mine)), over.future]);
+    void end() {
+      if (active > 0 || out.isCompleted) return;
+      timer?.cancel();
+      if (err != null) {
+        out.completeError(err!, st);
+      } else if (complete) {
+        out.complete();
+      } else {
+        out.completeError(SegStalled(dropped));
       }
     }
 
-    await Future.wait(List.generate(n, (_) => worker()));
-    if (err != null) Error.throwWithStackTrace(err!, st ?? StackTrace.current);
-    if (!complete) throw SegStalled(dropped);
+    void close([Object? e, StackTrace? t]) {
+      if (!closing) {
+        closing = true;
+        err = e;
+        st = t;
+        timer?.cancel();
+        if (e != null) abort?.call();
+      }
+      end();
+    }
+
+    late void Function() pump;
+
+    void raise() {
+      allowed = min(n, allowed + 1);
+    }
+
+    void later(Duration d, void Function() f) {
+      timer?.cancel();
+      timer = Timer(d, () {
+        timer = null;
+        if (closing) return;
+        f();
+        pump();
+        // Ek connection chal para: thori der baad ek aur aazmao (wo bhi ruka to ye timer badal jata hai)
+        if (timer == null && allowed < n) later(wait(max(1, refused), false), raise);
+      });
+    }
+
+    Future<void> serve(Seg s) async {
+      try {
+        while (!closing) {
+          final r = nextRange(s);
+          if (r == null) break;
+          await fetch(s, r.$1, r.$2);
+        }
+        s.busy = false;
+        active--;
+      } on SegDrop catch (e) {
+        s.busy = false;
+        active--;
+        dropped = e.cause;
+        if (active > 0) {
+          allowed = active;
+          refused++;
+          if (!closing) later(wait(refused, false), raise);
+        } else if (!closing) {
+          silent = received > mark ? 1 : silent + 1;
+          mark = received;
+          if (silent > quiet) return close();
+          allowed = 1;
+          resting = true;
+          later(wait(silent, true), () => resting = false);
+        }
+      } catch (e, t) {
+        s.busy = false;
+        active--;
+        return close(e, t);
+      }
+      onChange?.call();
+      if (complete || closing) return close();
+      pump();
+    }
+
+    pump = () {
+      if (closing || resting) return; // resting: sab ruke hue hain, aaram ka waqt
+      while (active < allowed) {
+        final s = take();
+        if (s == null) break;
+        active++;
+        serve(s);
+        onChange?.call();
+      }
+    };
+
+    stop?.then((e) => close(e, StackTrace.current));
+    if (complete) {
+      out.complete();
+    } else {
+      pump();
+    }
+    return out.future;
   }
 }

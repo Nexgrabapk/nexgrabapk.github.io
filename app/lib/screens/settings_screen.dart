@@ -12,6 +12,7 @@ import '../services/tor.dart';
 import '../services/updater.dart';
 import '../services/ytdlp.dart';
 import '../theme.dart';
+import '../widgets_leftover.dart';
 import '../desktop/pc_dialogs.dart';
 import '../desktop/pc_shell.dart';
 import 'accounts.dart';
@@ -111,6 +112,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() {});
                 },
               ),
+              const LeftoverBar(always: true),
               Text('Download chalte waqt app background mein bhi chalti rehti hai (notification).',
                   style: TextStyle(color: NX.muted, fontSize: 12)),
             ],
