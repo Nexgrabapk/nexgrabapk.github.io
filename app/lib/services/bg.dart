@@ -22,6 +22,14 @@ class Bg {
     update(_lastActive, title: 'NexGrab', force: on);
   }
 
+  /// App shuru hui aur koi download baqi nahi: phone ki dobara chalai hui service band
+  static Future<void> idle() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _ch.invokeMethod('stop');
+    } catch (_) {}
+  }
+
   /// [progress] 0-100, ya -1 jab pata na ho.
   static Future<void> update(int active0, {String title = 'NexGrab', int progress = -1, bool force = false}) async {
     if (!Platform.isAndroid) return;
@@ -54,8 +62,7 @@ class Bg {
         if (!force && _running && now.difference(_last).inMilliseconds < 1000) return;
         _last = now;
         _lastKey = key;
-        await _ch.invokeMethod('start', {'text': text, 'title': title, 'progress': progress});
-        _running = true;
+        _running = await _ch.invokeMethod<bool>('start', {'text': text, 'title': title, 'progress': progress}) == true;
       } else if (_running && _stopT == null) {
         // Foran band mat karo: retry / doosra raasta shuru hone tak ek lamha 0 hota hai. Band ho gayi to
         // Android 12+ background se dobara shuru nahi karne deta -> app jam jati, download ruk jata.

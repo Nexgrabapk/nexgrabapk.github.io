@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'api.dart';
 import 'bg.dart';
 import 'local_extract.dart';
+import 'seg_fetch.dart';
 import 'seg_plan.dart';
 import 'settings.dart';
 import 'tor.dart';
@@ -81,6 +82,12 @@ class DownloadItem {
   /// Har connection ka hissa: kitna aaya / kitna chahiye (IDM ki patti)
   List<int> segGot = const [];
   List<int> segNeed = const [];
+  /// Site ke cookies / referer: app band ho kar khule to bhi resume ho (mukammal hote hi hata diye jate hain)
+  Map<String, String> headers = const {};
+  /// Tor se ja raha tha: app khulne par khud seedhe net se shuru na ho
+  bool viaTor = false;
+  /// Kitni dafa app ke dobara khulne par khud shuru hua (aage barhe to zero)
+  int revived = 0;
   /// Server range (resume) deta hai?
   bool resumable = false;
 
@@ -102,6 +109,9 @@ class DownloadItem {
         'fileName': fileName,
         'held': held,
         'paused': paused,
+        if (viaTor) 'viaTor': true,
+        if (revived > 0) 'revived': revived,
+        if (status != DlStatus.done && headers.isNotEmpty) 'headers': headers,
       };
 
   static DownloadItem fromJson(Map<String, dynamic> j) {
@@ -110,9 +120,11 @@ class DownloadItem {
       orElse: () => DlStatus.failed,
     );
     // App band hone par jo download beech mein tha, woh ab ruk chuka hai.
-    if (st == DlStatus.queued || st == DlStatus.preparing || st == DlStatus.downloading) {
-      st = DlStatus.cancelled;
-    }
+    // Phone ne app maar di thi: Android par khud wahin se dobara. PC par (aur Tor wale) Resume button ke saath rukay rahein.
+    final cut = st == DlStatus.queued || st == DlStatus.preparing || st == DlStatus.downloading;
+    final revived = ((j['revived'] ?? 0) as num).toInt() + (cut ? 1 : 0);
+    final auto = cut && Platform.isAndroid && j['viaTor'] != true && revived <= 20;
+    if (cut) st = auto || j['held'] == true ? DlStatus.queued : DlStatus.cancelled;
     return DownloadItem(
       id: j['id'] ?? '',
       url: j['url'] ?? '',
@@ -131,7 +143,10 @@ class DownloadItem {
       ..dir = (j['dir'] ?? '').toString()
       ..fileName = (j['fileName'] ?? '').toString()
       ..held = j['held'] == true
-      ..paused = j['paused'] == true;
+      ..viaTor = j['viaTor'] == true
+      ..revived = revived
+      ..headers = {for (final e in ((j['headers'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'}
+      ..paused = j['paused'] == true || (cut && !auto && j['held'] != true);
   }
 }
 
@@ -164,6 +179,12 @@ class Downloads extends ChangeNotifier {
         ..addAll(list.map((e) => DownloadItem.fromJson(Map<String, dynamic>.from(e))));
     } catch (_) {}
     notifyListeners();
+    if (activeCount > 0) {
+      _pump();
+      _save();
+    } else {
+      Bg.idle(); // phone ne service dobara chalai magar kaam kuch nahi: band
+    }
   }
 
   Future<void> _save() async {
@@ -368,6 +389,8 @@ class Downloads extends ChangeNotifier {
   }
 
   void retry(DownloadItem old) {
+    // Adhoora data mojood hai: wahi entry wahin se (nayi entry zero se / doosre naam se shuru ho sakti thi)
+    if (old.path.isNotEmpty && File('${old.path}.parts').existsSync()) return resume(old);
     // Phone wale links expire ho jate hain - retry par server se
     var qid = old.qid.startsWith(LocalExtract.directPrefix) || old.qid.isEmpty
         ? _qualityIdFromLabel(old.quality)
@@ -447,11 +470,13 @@ class Downloads extends ChangeNotifier {
         if (!ok) throw Exception('Tor start nahi ho saka. Settings mein Tor on kar ke dobara try karein.');
       }
       final dio = _dioFor(url);
+      item.viaTor = !identical(dio, _dio);
+      if (extraHeaders[url] != null) item.headers = extraHeaders[url]!;
       final pg = Uri.tryParse(item.url);
       final hdr = <String, String>{
         if (local) 'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
         if (local && pg != null && pg.hasScheme) 'Referer': '${pg.scheme}://${pg.host}/',
-        ...?extraHeaders[url], // site ki apni zaroorat (jaise TikTok) sab se upar
+        ...item.headers, // site ki apni zaroorat (jaise TikTok) sab se upar
       };
       String fallbackExt = qid == 'audio' ? '.mp3' : '.mp4';
       if (local) {
@@ -689,7 +714,9 @@ class Downloads extends ChangeNotifier {
   /// Net toota ho to 5 second baad khud dobara (jahan ruka tha wahin se)
   bool _autoRetry(DownloadItem item) {
     final tor = item.qid.startsWith('ytdlp-tor:');
-    final max = tor ? 10 : 3;
+    // Bari file: net lamba bhi jaye (screen lock, WiFi so jaye) to haar mat maano - data mehfooz hai, aata rahe to ginti zero
+    final keep = !item.isYtdlp && item.path.isNotEmpty && File('${item.path}.parts').existsSync();
+    final max = tor ? 10 : keep ? 60 : 3;
     // Tor par 403 = us exit IP ko site ne roka; naye raaste se dobara
     final blocked = tor && RegExp(r'HTTP Error 4(03|04|10|29|51)|Forbidden|legal reasons|File nahi bani|fragment|timed out', caseSensitive: false).hasMatch(item.error);
     // Server ne sab connections roke (403 waghera): 1 minute ruk kar ek dafa khud dobara (aksar khul jata hai)
@@ -698,7 +725,7 @@ class Downloads extends ChangeNotifier {
     item.tries++;
     item.status = DlStatus.queued;
     item.error = '';
-    final wait = stopped ? 60 : 5 * item.tries;
+    final wait = stopped ? 60 : min(60, 5 * item.tries);
     item.retryAt = DateTime.now().add(Duration(seconds: wait));
     Future.delayed(Duration(seconds: wait + 1), _pump);
     return true;
@@ -808,6 +835,10 @@ class Downloads extends ChangeNotifier {
     String path = '';
     // Resume: pichli dafa ka size aur jagah (wahi file ho to hisse rakh lo)
     final prevTotal = item.total, prevPath = item.path;
+    final has = prevPath.isNotEmpty && await File('$prevPath.parts').exists();
+    Exception stop(int code) => Exception('Server ne download rok diya${code > 0 ? ' ($code)' : ''} - jo aa chuka wo mehfooz hai. '
+        'Aksar link ki muddat khatam ho jati hai: website par jaa kar dobara Download dabayein, wahin se chalegi. '
+        'Ya thori der baad ↻ dabayein.');
     try {
       final r = await dio.get<ResponseBody>(
         url,
@@ -821,17 +852,36 @@ class Downloads extends ChangeNotifier {
       );
       final cr = r.headers.value('content-range') ?? '';
       try {
-        await r.data?.stream.drain<void>();
+        // 200 = server poori file bhej raha hai: mat utaaro, bas band karo
+        if (r.statusCode == 206) {
+          await r.data?.stream.drain<void>();
+        } else {
+          await r.data?.stream.listen(null, onError: (_) {}).cancel();
+        }
       } catch (_) {}
-      if (r.statusCode != 206) return false;
+      if (r.statusCode != 206) {
+        if (has) throw stop(r.statusCode ?? 0); // aaya hua data chhor kar zero se shuru mat karo
+        return false;
+      }
       item.resumable = true;
       total = int.tryParse(cr.split('/').last.trim()) ?? 0;
       if (total >= 2 * 1024 * 1024) path = nameFor(r.headers);
     } catch (e) {
-      if (e is DioException && CancelToken.isCancel(e)) rethrow;
+      if (e is! DioException || CancelToken.isCancel(e)) rethrow;
+      final code = e.response?.statusCode ?? 0;
+      // Net ka jhatka: thori der baad dobara (pehle yahan poori file ek connection se ZERO se shuru ho jati thi)
+      if (code == 0) rethrow;
+      if (has) throw stop(code);
       return false;
     }
-    if (total < 2 * 1024 * 1024) return false; // chhoti file: seedha
+    if (total < 2 * 1024 * 1024) {
+      if (has) throw stop(0);
+      return false; // chhoti file: seedha
+    }
+    if (has && prevTotal == total) path = prevPath;
+    if (items.any((o) => !identical(o, item) && o.running && o.path == path)) {
+      throw Exception('Yehi file pehle se download ho rahi hai');
+    }
 
     final n = Tor.I.isOn ? min(4, Settings.connections) : Settings.connections;
     item.parts = n;
@@ -839,16 +889,16 @@ class Downloads extends ChangeNotifier {
     // aakhri tukra dobara aata hai.
     final chunk = Uri.tryParse(url)?.host.contains('googlevideo.com') == true ? 10 * 1024 * 1024 : 32 * 1024 * 1024;
     // Resume: wohi file (naam + size) - chahe purani entry ho ya website se naya link (naqsha size check karta hai)
-    final keep = (prevTotal == total && prevPath == path && prevPath.isNotEmpty) || path.isNotEmpty;
     final meta = File('$path.parts');
+    final keep = await PlanSaver.readable(meta);
     // IDM jaisa: saare hisse seedha EK file mein apni apni jagah likhe jate hain - aakhir mein jorna nahi parta.
     // Download ke dauran naam ".nxpart", poori hote hi asli naam (foran).
     final data = File('$path.nxpart');
     String fileFor(int i) => '$path.part$i';
     SegPlan? plan;
-    if (keep && await meta.exists() && await data.exists() && await data.length() == total) {
+    if (keep && await data.exists() && await data.length() == total) {
       plan = SegPlan.fromJson(await meta.readAsString(), total, chunk, fileFor, (f) => 0);
-    } else if (keep && await meta.exists()) {
+    } else if (keep) {
       // Purane version (alag part files) ka adhoora download: ek dafa hisse naye tareeqe ki file mein daal do
       final old = SegPlan.fromJson(await meta.readAsString(), total, chunk, fileFor, (f) {
         final x = File(f);
@@ -907,118 +957,69 @@ class Downloads extends ChangeNotifier {
       }
     }
     final pl = plan;
-    final live = <Seg, int>{}; // chalti request mein ab tak kitna aaya
     void show() {
       final o = pl.ordered;
-      item.segGot = [for (final x in o) min(x.size, x.have + (live[x] ?? 0))];
+      item.segGot = [for (final x in o) min(x.size, x.have)];
       item.segNeed = [for (final x in o) x.size];
       item.received = item.segGot.fold(0, (a, b) => a + b);
     }
 
-    Future<void> save() async {
-      try {
-        await meta.writeAsString(pl.toJson());
-      } catch (_) {}
-    }
-
+    final saver = PlanSaver(meta, pl.toJson);
     item.path = path;
     item.total = total;
     item.status = DlStatus.downloading;
     item.stage = '';
     show();
     _changed();
-    await save();
+    await saver.save();
+    _save(); // jagah aur size bhi yaad: app maari jaye to resume ko pata ho
+    final began = item.received;
     final tries = Tor.I.isOn ? 10 : 6;
     final fails = <Seg, int>{};
+    var shown = DateTime.now();
     try {
       await pl.run(n, (sg, from, to) async {
-        final tmp = '${sg.file}.t';
-        final need = to - from + 1;
-        // Har tukre ka apna token: kuch server "bytes=X-Y" ka aakhir nazarandaz kar ke file ke aakhir tak bhejte
-        // rehte hain - zaroorat poori hote hi ye request band (warna 100% par atka dikhta aur faltu data aata)
-        final ct = CancelToken();
-        var enough = false;
-        var noRange = false;
-        item.token?.whenCancel.then((_) {
-          if (!ct.isCancelled) ct.cancel('user');
-        });
+        final had = sg.have;
         try {
-          await dio.download(
-            url,
-            (Headers h) {
-              // Server ne hissa (206 / Content-Range) nahi bheja balki poori file shuru se - ye data is jagah ka nahi
-              if (h.value('content-range') == null) {
-                noRange = true;
-                ct.cancel('norange');
-              }
-              return tmp;
-            },
-            cancelToken: ct,
-            deleteOnError: false, // toote to jitna aaya wo bacha kar jor dete hain (neeche)
-            options: Options(headers: {...hdr, 'Range': 'bytes=$from-$to'}, receiveTimeout: idle),
-            onReceiveProgress: (rec, _) {
-              if (noRange) return;
-              live[sg] = rec;
-              if (rec >= need && !enough) {
-                enough = true;
-                ct.cancel('enough');
-              }
-              show();
-              _changed(force: false);
-            },
-          );
-          await _writePart(data.path, tmp, sg, need);
+          await fetchInto(dio, url, data.path, sg, from, to,
+              headers: hdr, token: item.token, idle: idle ?? const Duration(seconds: 60), onData: () {
+            saver.tick();
+            final now = DateTime.now();
+            if (now.difference(shown).inMilliseconds < 250) return;
+            shown = now;
+            show();
+            if (item.received - began > 4 * 1024 * 1024) item.tries = item.revived = 0; // chal raha hai
+            _changed(force: false);
+          });
           fails[sg] = 0;
         } catch (e) {
-          live.remove(sg);
-          if (noRange) {
-            try {
-              if (await File(tmp).exists()) await File(tmp).delete();
-            } catch (_) {}
-            final f = (fails[sg] ?? 0) + 1;
-            fails[sg] = f;
-            if (f >= 2) throw SegDrop(Exception('Server ne hissa nahi diya'));
-            await Future.delayed(const Duration(seconds: 3));
-            return;
-          }
-          if (enough && !(item.token?.isCancelled ?? false)) {
-            // Jitna chahiye tha aa gaya - baqi faltu tha
-            await _writePart(data.path, tmp, sg, need);
-            fails[sg] = 0;
-            show();
-            await save();
-            return;
-          }
-          if (e is DioException && CancelToken.isCancel(e)) rethrow;
-          // jitna aaya wo bhi bacha lo (sirf tab jab server ne sahi hissa bheja ho - 206)
-          final ok = e is DioException && e.response?.statusCode == 206;
-          try {
-            if (ok) {
-              await _writePart(data.path, tmp, sg, to - from + 1);
-            } else if (await File(tmp).exists()) {
-              await File(tmp).delete();
-            }
-          } catch (_) {}
+          if (item.token?.isCancelled ?? false) rethrow;
+          if (sg.have > had) fails[sg] = 0;
           final f = (fails[sg] ?? 0) + 1;
           fails[sg] = f;
-          // Server ne ye connection roka (403/429/503 - aksar bahut connections par): ye connection chhor do,
-          // baqi connections hissa utha lenge. Sab ruk jayein tab hi download rukega (data mehfooz).
-          final code = e is DioException ? (e.response?.statusCode ?? 0) : 0;
-          if ((code == 403 || code == 429 || code == 503) && f >= 2) throw SegDrop(e);
-          if (f >= tries) rethrow;
-          await Future.delayed(Duration(seconds: 2 + f * 2));
+          // Server ne ye connection roka (aksar bahut connections par): baqi hissa utha lenge, ye thori der baad wapas
+          final code = e is DioException ? (e.response?.statusCode ?? 0) : e is NoRange ? 403 : 0;
+          if ((code == 403 || code == 429 || code == 503) && f >= 2) {
+            fails[sg] = 0;
+            throw SegDrop(e);
+          }
+          if (e is FileSystemException) rethrow; // jagah khatam waghera
+          if (f >= tries) {
+            if (e is DioException && code > 0) rethrow;
+            throw Exception('Net ka rabta toot gaya');
+          }
+          await Future.delayed(Duration(seconds: 1 + f * 2));
         } finally {
-          live.remove(sg);
           show();
           _changed(force: false);
         }
-        await save();
       }, onChange: () {
-        item.parts = pl.segs.where((x) => x.busy).length;
+        item.parts = max(1, pl.segs.where((x) => x.busy).length);
         show();
-        save();
+        saver.tick(Duration.zero);
         _changed(force: false);
       });
+      await saver.save();
       item.parts = 0;
       if (!pl.complete || await data.length() != total) {
         throw Exception('File poori nahi aayi, dobara try karein');
@@ -1029,44 +1030,14 @@ class Downloads extends ChangeNotifier {
     } on SegStalled catch (e) {
       final c = e.cause;
       final code = c is DioException ? (c.response?.statusCode ?? 0) : 0;
-      throw Exception('Server ne download rok diya${code > 0 ? ' ($code)' : ''} - ${fmtBytes(pl.received)} mehfooz hai. '
-          'Aksar link ki muddat khatam ho jati hai: website par jaa kar dobara Download dabayein, jahan ruki thi wahin se chalegi. '
-          'Ya thori der baad ↻ dabayein.');
+      await saver.save();
+      throw stop(code);
     } catch (e) {
       // Pause ya net ki kharabi: hisse mehfooz (dobara koshish / Resume wahin se). Sirf user ke Cancel par saaf.
-      if (item.status == DlStatus.cancelled || (e is DioException && CancelToken.isCancel(e) && !item.paused)) {
-        await _clearParts(path);
-      }
+      await saver.save();
+      if ((item.token?.isCancelled ?? false) && !item.paused) await _clearParts(path);
       rethrow;
     }
-  }
-
-  /// Tukra (tmp) asli file mein us ki jagah (sg.next) par likho - sirf utna jitna is tukre ka hissa tha
-  Future<void> _writePart(String data, String tmp, Seg sg, int limit) async {
-    final tf = File(tmp);
-    if (!await tf.exists()) return;
-    final len = await tf.length();
-    var left = len < limit ? len : limit;
-    if (left > 0) {
-      final dst = await File(data).open(mode: FileMode.append); // append mode: setPosition se kahin bhi likh sakte hain
-      final src = await tf.open();
-      var wrote = 0;
-      try {
-        await dst.setPosition(sg.next);
-        while (left > 0) {
-          final b = await src.read(left < (1 << 20) ? left : (1 << 20));
-          if (b.isEmpty) break;
-          await dst.writeFrom(b);
-          left -= b.length;
-          wrote += b.length;
-        }
-      } finally {
-        await src.close();
-        await dst.close();
-      }
-      sg.have += wrote; // naqsha likhne ke BAAD barhao (save baad mein) - kabhi zyada nahi likha jata
-    }
-    await tf.delete();
   }
 
   /// Is file ke saare adhoore hisse (part files + naqsha) saaf
@@ -1079,7 +1050,7 @@ class Downloads extends ChangeNotifier {
         } catch (_) {}
       }
     }
-    for (final x in ['.parts', '.nxpart']) {
+    for (final x in ['.parts', '.parts.tmp', '.nxpart']) {
       try {
         final m = File('$path$x');
         if (await m.exists()) await m.delete();

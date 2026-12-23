@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -132,41 +133,58 @@ class SegPlan {
     return n;
   }
 
-  /// [workers] connections chalao. [fetch] tukra (from..to) laye, part file mein jore aur `s.have` barhaye
-  /// (bich mein toote to jitna aaya wo jor kar throw kare). [onChange] naqsha badalne par (save ke liye).
-  Future<void> run(int workers, Future<void> Function(Seg s, int from, int to) fetch, {void Function()? onChange}) async {
+  /// [workers] connections chalao. [fetch] tukra (from..to) laye aur `s.have` barhaye.
+  /// Server kisi connection ko roke ([SegDrop]) to wo connection [rest] jitna aaram kar ke WAPAS aata hai - pehle
+  /// hamesha ke liye band ho jata tha aur speed girti jati thi. Lagatar itni rukawatein ke koi bhi na chale: [SegStalled].
+  Future<void> run(int workers, Future<void> Function(Seg s, int from, int to) fetch,
+      {void Function()? onChange, Duration Function(int n)? rest}) async {
+    final n = max(1, workers);
+    final wait = rest ?? (int k) => Duration(seconds: 20 * min(k, 3));
     Object? err;
     StackTrace? st;
     Object? dropped;
-    Future<void> worker() async {
-      Seg? s = take();
-      if (s != null) onChange?.call();
-      while (s != null && err == null) {
-        final r = nextRange(s);
-        if (r == null) {
-          s.busy = false;
-          s = take();
-          if (s != null) onChange?.call();
-          continue;
-        }
-        try {
-          await fetch(s, r.$1, r.$2);
-        } on SegDrop catch (e) {
-          // Ye connection band, hissa khula chhoro (doosra connection utha lega)
-          dropped = e.cause;
-          s.busy = false;
-          return;
-        } catch (e, t) {
-          err ??= e;
-          st ??= t;
-          s.busy = false;
-          return;
-        }
-      }
-      if (s != null) s.busy = false;
+    var drops = 0; // lagatar rukawatein (koi bhi data aaye to zero)
+    final over = Completer<void>();
+    void finish() {
+      if (!over.isCompleted) over.complete();
     }
 
-    await Future.wait(List.generate(max(1, workers), (_) => worker()));
+    Future<void> worker() async {
+      var mine = 0;
+      while (err == null && drops < 2 * n) {
+        final s = take();
+        if (s == null) return;
+        onChange?.call();
+        while (err == null) {
+          final r = nextRange(s);
+          if (r == null) break;
+          final had = s.have;
+          try {
+            await fetch(s, r.$1, r.$2);
+            if (s.have > had) drops = mine = 0;
+          } on SegDrop catch (e) {
+            if (s.have > had) drops = mine = 0;
+            dropped = e.cause;
+            drops++;
+            mine++;
+            break;
+          } catch (e, t) {
+            err ??= e;
+            st ??= t;
+            break;
+          }
+        }
+        s.busy = false;
+        onChange?.call();
+        if (complete || err != null || drops >= 2 * n) {
+          finish();
+          return;
+        }
+        if (mine > 0) await Future.any([Future<void>.delayed(wait(mine)), over.future]);
+      }
+    }
+
+    await Future.wait(List.generate(n, (_) => worker()));
     if (err != null) Error.throwWithStackTrace(err!, st ?? StackTrace.current);
     if (!complete) throw SegStalled(dropped);
   }

@@ -1,0 +1,106 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:dio/dio.dart';
+
+import 'seg_plan.dart';
+
+/// Server ne maanga hua hissa nahi diya (poori file ya login page bhej diya)
+class NoRange implements Exception {
+  final int code;
+  NoRange(this.code);
+  @override
+  String toString() => 'Server ne hissa nahi diya ($code)';
+}
+
+/// Tukra [from]..[to] laa kar SEEDHA file mein us ki jagah likho. Jaise jaise data aata hai `sg.have` barhta hai:
+/// net toote, Pause ho ya app maari jaye - jo aa chuka wo aa chuka. (Pehle tukra alag file mein aata tha aur
+/// poora hone se pehle kuch bhi ho to 32 MB tak phenk diya jata tha.)
+Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int to,
+    {Map<String, String> headers = const {}, CancelToken? token, Duration idle = const Duration(seconds: 60), void Function()? onData}) async {
+  final need = to - from + 1;
+  final r = await dio.get<ResponseBody>(url,
+      cancelToken: token,
+      options: Options(
+        responseType: ResponseType.stream,
+        receiveTimeout: idle,
+        validateStatus: (_) => true,
+        headers: {...headers, 'Range': 'bytes=$from-$to', 'Accept-Encoding': 'identity'},
+      ));
+  final cr = RegExp(r'bytes\s+(\d+)-').firstMatch(r.headers.value('content-range') ?? '');
+  final body = r.data!.stream;
+  if (r.statusCode != 206 || cr == null || int.parse(cr.group(1)!) != from) {
+    unawaited(body.listen(null, onError: (_) {}).cancel());
+    if ((r.statusCode ?? 0) >= 400) {
+      throw DioException.badResponse(statusCode: r.statusCode!, requestOptions: r.requestOptions, response: r);
+    }
+    throw NoRange(r.statusCode ?? 0);
+  }
+  // Kuch server "X-Y" ka aakhir nazarandaz kar ke file ke aakhir tak bhejte hain: zaroorat poori hote hi band
+  final len = int.tryParse(r.headers.value('content-length') ?? '') ?? -1;
+  final raf = await File(file).open(mode: FileMode.append); // append + setPosition = kahin bhi likho, mitao kuch nahi
+  var left = need;
+  try {
+    await raf.setPosition(from);
+    await for (final b in body.timeout(idle)) {
+      final n = min(b.length, left);
+      if (n > 0) {
+        await raf.writeFrom(b, 0, n);
+        left -= n;
+        sg.have += n; // likhne ke BAAD
+        onData?.call();
+      }
+      if (left == 0 && len != need) break;
+    }
+  } finally {
+    await raf.close();
+  }
+  if (left > 0) throw const SocketException('Rabta beech mein toot gaya');
+}
+
+/// Naqsha (.parts) likhne wala: ek waqt mein ek hi likhai, aur pehle alag file phir naam badal kar -
+/// app beech mein maari jaye to bhi purana naqsha salamat rahe (warna download zero se).
+class PlanSaver {
+  final File file;
+  final String Function() data;
+  Future<void>? _run;
+  bool _again = false;
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+  PlanSaver(this.file, this.data);
+
+  /// Data aate waqt: har [every] mein ek dafa
+  void tick([Duration every = const Duration(milliseconds: 1500)]) {
+    if (_run == null && DateTime.now().difference(_last) >= every) save();
+  }
+
+  Future<void> save() {
+    if (_run != null) {
+      _again = true;
+      return _run!;
+    }
+    return _run = () async {
+      try {
+        do {
+          _again = false;
+          _last = DateTime.now();
+          final t = File('${file.path}.tmp');
+          await t.writeAsString(data());
+          await t.rename(file.path);
+        } while (_again);
+      } catch (_) {
+      } finally {
+        _run = null;
+      }
+    }();
+  }
+
+  static Future<bool> readable(File f) async {
+    try {
+      return jsonDecode(await f.readAsString()) is Map;
+    } catch (_) {
+      return false;
+    }
+  }
+}
