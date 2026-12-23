@@ -15,6 +15,40 @@ class NoRange implements Exception {
   String toString() => 'Server ne hissa nahi diya ($code)';
 }
 
+/// Server ne mana kiya to apni wajah bhi likhta hai: {"value":"max_concurrent_downloads", ...}. Wo parho.
+Future<String> refusalOf(Response<ResponseBody> r) async {
+  try {
+    final b = <int>[];
+    await for (final c in r.data!.stream.timeout(const Duration(seconds: 5))) {
+      b.addAll(c);
+      if (b.length > 4000) break;
+    }
+    final j = jsonDecode(utf8.decode(b, allowMalformed: true));
+    if (j is Map) return '${j['value'] ?? j['error'] ?? ''}';
+  } catch (_) {}
+  return '';
+}
+
+/// Wo wajah jis mein dobara khatkhatana bekaar hai (aur site mazeed rokti hai). Warna null.
+String? finalRefusal(String v) {
+  if (v.contains('captcha')) {
+    return 'Is site ne captcha maanga hai (bohat dafa download ki koshish hui). Website par ye file khol kar captcha poora '
+        'karein aur wahin Download dabayein, ya 24 ghante baad ↻ dabayein.';
+  }
+  if (v == 'transfer_limit_exceeded' || v == 'download_limit_exceeded') {
+    return 'Is site ki free download limit khatam ho gayi hai. 24 ghante baad ↻ dabayein.';
+  }
+  if (v == 'hotlink_detected') return 'Ye site seedha link nahi chalne deti. Website par file khol kar wahin Download dabayein.';
+  if (v == 'ip_banned') return 'Is site ne aap ka net (IP) band kiya hua hai.';
+  return null;
+}
+
+/// Kuch sites free users ko ek waqt mein chand hi connections deti hain (pixeldrain: 3)
+int connectionsFor(String url, int want, {bool shared = false}) {
+  final h = Uri.tryParse(url)?.host ?? '';
+  return h.contains('pixeldrain') ? min(want, shared ? 1 : 2) : want;
+}
+
 /// Tukra [from]..[to] laa kar SEEDHA file mein us ki jagah likho. Jaise jaise data aata hai `sg.have` barhta hai:
 /// net toote, Pause ho ya app maari jaye - jo aa chuka wo aa chuka. (Pehle tukra alag file mein aata tha aur
 /// poora hone se pehle kuch bhi ho to 32 MB tak phenk diya jata tha.)
@@ -34,10 +68,11 @@ Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int t
   final cr = RegExp(r'bytes\s+(\d+)-').firstMatch(r.headers.value('content-range') ?? '');
   final body = r.data!.stream;
   if (r.statusCode != 206 || cr == null || int.parse(cr.group(1)!) != from) {
-    unawaited(body.listen(null, onError: (_) {}).cancel());
     if ((r.statusCode ?? 0) >= 400) {
+      r.extra['say'] = await refusalOf(r);
       throw DioException.badResponse(statusCode: r.statusCode!, requestOptions: r.requestOptions, response: r);
     }
+    unawaited(body.listen(null, onError: (_) {}).cancel());
     throw NoRange(r.statusCode ?? 0);
   }
   // Kuch server "X-Y" ka aakhir nazarandaz kar ke file ke aakhir tak bhejte hain: zaroorat poori hote hi band

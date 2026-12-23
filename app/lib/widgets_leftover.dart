@@ -50,27 +50,14 @@ class _LeftoverBarState extends State<LeftoverBar> {
 
   void _say(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
-  Future<void> _clean() async {
+  Future<void> _clean({bool ask = false}) async {
     var old = <Map>[];
+    var allowed = !Platform.isAndroid;
     if (Platform.isAndroid) {
-      // Pichli install ka data: folder ki ijazat ek dafa chahiye
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          backgroundColor: NX.card,
-          title: const Text('Purana data dhoondein'),
-          content: const Text('App pehle uninstall hui thi to us waqt ki files Android chhupa deta hai. Agli screen aaye to '
-              '"Use this folder" phir "Allow" dabayein (Download/NexGrab folder). Ye sirf ek dafa poocha jata hai.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Dhoondein')),
-          ],
-        ),
-      );
-      if (go != true) return;
+      // Pichli install ka data: ijazat pehle se ho to khud shamil, warna sirf user ke kehne par poocho
       try {
-        final all = await Bg.oldList();
-        if (all == null && mounted) _say('NexGrab folder ki ijazat nahi mili. Sirf is install ka data dekha ja raha hai.');
+        final all = await Bg.oldList(ask: ask);
+        allowed = all != null;
         old = Leftovers.pickOld(all ?? const [], Leftovers.keep);
       } catch (_) {}
     }
@@ -79,28 +66,36 @@ class _LeftoverBarState extends State<LeftoverBar> {
     old.removeWhere((m) => names.contains(m['name'])); // do dafa na gino
     final n = await Leftovers.size(mine) + old.fold<int>(0, (a, m) => a + ((m['size'] as int?) ?? 0));
     if (!mounted) return;
-    if (mine.isEmpty && old.isEmpty) return _say('Koi purana adhoora data nahi mila');
     final list = [...names, for (final m in old) '${m['name']}'];
-    final ok = await showDialog<bool>(
+    if (list.isEmpty && allowed) return _say('Koi adhoora data nahi, sab saaf hai');
+    final pick = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
         backgroundColor: NX.card,
-        title: Text('${fmtBytes(n)} mitana hai?'),
+        title: Text(list.isEmpty ? 'Is install ka koi adhoora data nahi' : '${fmtBytes(n)} adhoora data mila'),
         content: SingleChildScrollView(
-          child: Text('Mukammal files aur list wale downloads ko kuch nahi hoga.\n\n${list.take(30).join('\n')}'
-              '${list.length > 30 ? '\n+ ${list.length - 30} aur' : ''}'),
+          child: Text([
+            if (list.isNotEmpty) 'Mukammal files aur list wale downloads ko kuch nahi hoga.\n\n${list.take(30).join('\n')}',
+            if (list.length > 30) '+ ${list.length - 30} aur',
+            if (!allowed)
+              'App pehle uninstall hui thi to us waqt ka data Android ki ijazat ke baghair nazar nahi aata. '
+                  'Ijazat ek dafa: "Use this folder" phir "Allow".',
+          ].join('\n\n')),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: NX.red),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Mita dein'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          if (!allowed) TextButton(onPressed: () => Navigator.pop(c, 'old'), child: const Text('Pichli install bhi dekhein')),
+          if (list.isNotEmpty)
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: NX.red),
+              onPressed: () => Navigator.pop(c, 'del'),
+              child: const Text('Mita dein'),
+            ),
         ],
       ),
     );
-    if (ok != true) return;
+    if (pick == 'old') return _clean(ask: true);
+    if (pick != 'del') return;
     // Dialog khula tha to list badal sakti hai: sirf wo jo ab bhi bekaar ho
     final now = {for (final e in await Leftovers.find()) e.path};
     await Leftovers.clean(mine.where((e) => now.contains(e.path)).toList());

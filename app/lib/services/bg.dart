@@ -89,7 +89,7 @@ class Bg {
   }
 
   /// Download/NexGrab ki saari files, pichli install wali bhi. null = ijazat nahi mili
-  static Future<List<Map>?> oldList() async => (await _ch.invokeMethod<List>('oldList'))?.cast<Map>();
+  static Future<List<Map>?> oldList({bool ask = false}) async => (await _ch.invokeMethod<List>('oldList', {'ask': ask}))?.cast<Map>();
 
   static Future<int> oldDelete(List<String> uris) async => await _ch.invokeMethod<int>('oldDelete', {'uris': uris}) ?? 0;
 

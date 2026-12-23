@@ -99,7 +99,7 @@ object NexEngine {
                     // Pichli install ki files: Android nayi install ko nahi dikhata, user folder ki ijazat de to dikhti hain
                     "oldList" -> {
                         val a = host?.get()
-                        if (OldFiles.tree(app) != null || a == null) result.success(OldFiles.list(app)) else a.pickOldFolder(result)
+                        if (OldFiles.tree(app) != null || a == null || call.argument<Boolean>("ask") != true) result.success(OldFiles.list(app)) else a.pickOldFolder(result)
                         return@setMethodCallHandler
                     }
                     "oldDelete" -> {

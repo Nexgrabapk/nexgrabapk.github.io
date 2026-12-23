@@ -607,7 +607,11 @@ class Downloads extends ChangeNotifier {
   static String reason(Object e) {
     if (e is DioException) {
       final c = e.response?.statusCode;
-      if (c != null) return 'server ka jawab $c';
+      if (c != null) {
+        final say = '${e.response?.extra['say'] ?? ''}';
+        if (say == 'max_concurrent_downloads') return 'ye site ek waqt mein itne connections nahi deti';
+        return 'server ka jawab $c${say.isEmpty ? '' : ' ($say)'}';
+      }
       final h = e.requestOptions.uri.host;
       final x = switch (e.type) {
         DioExceptionType.connectionTimeout => 'connection nahi bana',
@@ -925,6 +929,11 @@ class Downloads extends ChangeNotifier {
       final code = e.response?.statusCode ?? 0;
       // Net ka jhatka: thori der baad dobara (pehle yahan poori file ek connection se ZERO se shuru ho jati thi)
       if (code == 0) rethrow;
+      final rs = e.response;
+      if (rs is Response<ResponseBody>) {
+        final no = finalRefusal(await refusalOf(rs));
+        if (no != null) throw Exception('Site ne mana kiya: $no');
+      }
       if (has) throw stop(code);
       return false;
     }
@@ -937,7 +946,8 @@ class Downloads extends ChangeNotifier {
       throw Exception('Yehi file pehle se download ho rahi hai');
     }
 
-    final n = Tor.I.isOn ? min(4, Settings.connections) : Settings.connections;
+    final n = connectionsFor(real, Tor.I.isOn ? min(4, Settings.connections) : Settings.connections,
+        shared: items.any((o) => !identical(o, item) && o.running && Uri.tryParse(o.url)?.host == Uri.tryParse(url)?.host));
     item.parts = n;
     // YouTube (googlevideo) 10MB ke tukre maangta hai. Baqi sab: poora hissa ek hi request mein (IDM jaisa) - data
     // seedha file mein likha jata hai, is liye toote to kuch zaya nahi hota aur server par requests bahut kam.
@@ -1082,6 +1092,8 @@ class Downloads extends ChangeNotifier {
           fails[sg] = f;
           // Server ne ye connection roka (aksar bahut connections par): baqi hissa utha lenge, ye thori der baad wapas
           final code = e is DioException ? (e.response?.statusCode ?? 0) : e is NoRange ? 403 : 0;
+          final last = e is DioException ? finalRefusal('${e.response?.extra['say'] ?? ''}') : null;
+          if (last != null) throw Exception('Site ne mana kiya: $last');
           final no = code == 403 || code == 429 || code == 503; // foran maan lo, dobara mat khatkhatao
           // Baqi connections par data aa raha hai aur yahan bilkul nahi: ye bhi server ki rukawat hai (bas chup chaap)
           final shut = code == 0 && f >= 2 && DateTime.now().difference(fed).inSeconds < 20;

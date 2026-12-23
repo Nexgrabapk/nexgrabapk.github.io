@@ -206,4 +206,25 @@ void main() {
     expect(one.have, 120 * 1024);
     expect(two.have, 150001);
   });
+
+  test('403 ki asal wajah parhi jati hai; pixeldrain par connections kam', () async {
+    final srv = await HttpServer.bind('127.0.0.1', 0);
+    srv.listen((r) {
+      r.response.statusCode = 403;
+      r.response.write('{"success":false,"value":"ip_download_limited_captcha_required"}');
+      r.response.close();
+    });
+    Object? got;
+    try {
+      await fetchInto(Dio(), 'http://127.0.0.1:${srv.port}/x', '/dev/null', Seg(0, 9, 'a'), 0, 9);
+    } catch (e) {
+      got = e;
+    }
+    await srv.close(force: true);
+    final say = (got as DioException).response!.extra['say'] as String;
+    expect(finalRefusal(say), contains('captcha'));
+    expect(finalRefusal('max_concurrent_downloads'), isNull);
+    expect(connectionsFor('https://pixeldrain.dev/api/file/abc', 8), 2);
+    expect(connectionsFor('https://example.com/a.zip', 8), 8);
+  });
 }
