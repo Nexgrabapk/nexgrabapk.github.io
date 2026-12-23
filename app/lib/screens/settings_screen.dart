@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../config.dart';
+import '../services/bg.dart';
 import '../services/downloads.dart';
 import '../services/extension_export.dart';
 import '../services/settings.dart';
@@ -25,6 +26,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final _phone = Bg.state();
   String _dir = '...';
   String _quality = Settings.defaultQuality;
 
@@ -113,8 +115,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
               const LeftoverBar(),
-              Text('Download chalte waqt app background mein bhi chalti rehti hai (notification).',
-                  style: TextStyle(color: NX.muted, fontSize: 12)),
+              FutureBuilder<(String, List<String>)>(
+                future: _phone,
+                builder: (_, s) {
+                  final (phone, bad) = s.data ?? ('', const <String>[]);
+                  return Text(
+                      'Download chalte waqt app background mein bhi chalti rehti hai (notification).'
+                      '${phone.isEmpty ? '' : '\n$phone\n${bad.isEmpty ? 'Phone ki koi pabandi nahi' : 'Peeche speed girane wali cheezein: ${bad.join(', ')}'}'}',
+                      style: TextStyle(color: bad.isEmpty ? NX.muted : NX.red, fontSize: 12));
+                },
+              ),
             ],
           ),
         ),

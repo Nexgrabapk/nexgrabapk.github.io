@@ -67,6 +67,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        NexEngine.visible = true
+    }
+
+    override fun onStop() {
+        NexEngine.visible = false
+        super.onStop()
+    }
+
     // Login cookies foran disk par (app band / update ho to accounts na niklein)
     override fun onPause() {
         super.onPause()

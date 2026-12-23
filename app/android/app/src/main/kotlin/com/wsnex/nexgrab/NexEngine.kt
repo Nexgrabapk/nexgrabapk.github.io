@@ -27,6 +27,7 @@ object NexEngine {
     @Volatile private var torBridge: TorBridge? = null
     @Volatile var bgCh: MethodChannel? = null
     @Volatile var shareChannel: MethodChannel? = null
+    @Volatile var visible = false // app ki screen saamne hai
     @Volatile var sharedText: String? = null
     @Volatile var host: java.lang.ref.WeakReference<MainActivity>? = null
 
@@ -92,6 +93,21 @@ object NexEngine {
                         }
                     }
                     "stop" -> app.stopService(i)
+                    // Peeche speed girne ki phone wali wajahein
+                    "bgState" -> {
+                        val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+                        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                        result.success(mapOf(
+                            "sdk" to Build.VERSION.SDK_INT, "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
+                            "battery" to pm.isIgnoringBatteryOptimizations(app.packageName),
+                            "restricted" to (Build.VERSION.SDK_INT >= 28 && am.isBackgroundRestricted),
+                            "saver" to pm.isPowerSaveMode,
+                            "data" to (cm.restrictBackgroundStatus == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED),
+                            "wifi" to (caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true)))
+                        return@setMethodCallHandler
+                    }
                     // Is folder wali storage mein khaali jagah (bytes)
                     "free" -> {
                         result.success(android.os.StatFs(call.argument<String>("path")!!).availableBytes); return@setMethodCallHandler

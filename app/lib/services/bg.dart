@@ -3,12 +3,19 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 /// Downloads ke dauran app background mein band na ho (notification + progress bar).
 class Bg {
   Bg._();
   static const _ch = MethodChannel('nexgrab/bg');
+  /// App ki screen saamne hai?
+  static bool get front {
+    final s = WidgetsBinding.instance.lifecycleState;
+    return s == null || s == AppLifecycleState.resumed || s == AppLifecycleState.inactive;
+  }
+
   static bool _running = false;
   static bool _asked = false;
   static DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
@@ -76,6 +83,25 @@ class Bg {
         });
       }
     } catch (_) {}
+  }
+
+  /// Phone ki wo pabandiyan jo app ke peeche hone par speed girati hain. Khaali = koi nahi
+  static Future<(String, List<String>)> state() async {
+    if (!Platform.isAndroid) return ('', const <String>[]);
+    try {
+      final m = await _ch.invokeMethod<Map>('bgState') ?? {};
+      return (
+        '${m['model']}, Android SDK ${m['sdk']}, ${m['wifi'] == true ? 'WiFi' : 'Mobile data'}',
+        [
+          if (m['battery'] != true) 'battery optimization on',
+          if (m['restricted'] == true) 'background par pabandi',
+          if (m['saver'] == true) 'battery saver on',
+          if (m['data'] == true) 'data saver on',
+        ]
+      );
+    } catch (_) {
+      return ('', const <String>[]);
+    }
   }
 
   /// Khaali jagah (bytes). Pata na chale to -1

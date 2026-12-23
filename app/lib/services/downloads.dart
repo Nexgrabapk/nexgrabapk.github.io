@@ -74,6 +74,20 @@ class DownloadItem {
   DateTime? _st;
   /// Khud dobara koshish kyun ho rahi hai (screen par asal wajah - "rabta toota" se kuch pata nahi chalta tha)
   String why = '';
+  bool capped = false; // site mazeed connections nahi de rahi
+  // Asli raftaar app saamne [0] aur peeche [1]: bytes aur milliseconds
+  final sideB = [0, 0], sideMs = [0, 0];
+  final _avg = <(DateTime, int)>[]; // pichle 30 sec: "kitna waqt baqi" ek pal ki susti se 9 ghante na ban jaye
+
+  int side(int i) => sideMs[i] < 1000 ? 0 : sideB[i] * 1000 ~/ sideMs[i];
+
+  /// Pichle 30 second ki ausat raftaar
+  int get steady {
+    if (_avg.length < 2) return speed;
+    final ms = _avg.last.$1.difference(_avg.first.$1).inMilliseconds;
+    return ms < 3000 ? speed : (_avg.last.$2 - _avg.first.$2) * 1000 ~/ ms;
+  }
+
   bool single = false; // server kai connections kaat deta hai: ek hi se lo
   bool recheck = false; // pichli dafa storage ka masla tha: aaya hua data jaanch lo
   /// Net tootne par khud dobara koshish (max 3, Tor par 6)
@@ -208,6 +222,7 @@ class Downloads extends ChangeNotifier {
     for (final it in items) {
       if (it.status != DlStatus.downloading) {
         it.speed = 0;
+        it._avg.clear();
         it._st = null;
         continue;
       }
@@ -218,6 +233,13 @@ class Downloads extends ChangeNotifier {
         final ms = now.difference(it._st!).inMilliseconds;
         if (ms >= 1000) {
           it.speed = ((it.received - it._sr) * 1000 / ms).round().clamp(0, 1 << 40);
+          final i = Bg.front ? 0 : 1;
+          it.sideB[i] += max(0, it.received - it._sr);
+          it.sideMs[i] += ms;
+          it._avg.add((now, it.received));
+          while (it._avg.length > 2 && now.difference(it._avg.first.$1).inSeconds > 30) {
+            it._avg.removeAt(0);
+          }
           it._st = now;
           it._sr = it.received;
         }
@@ -1151,6 +1173,7 @@ class Downloads extends ChangeNotifier {
           final shut = code == 0 && f >= 2 && DateTime.now().difference(fed).inSeconds < 20;
           if (no || shut) {
             fails[sg] = 0;
+            item.capped = true;
             // Asli link badal gaya / khatam ho gaya ho to agli dafa website wale link se naya milega
             real = url;
             rh = hdr;

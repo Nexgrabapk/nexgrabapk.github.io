@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../desktop/pc_dialogs.dart';
 import '../services/downloads.dart';
+import '../services/settings.dart';
 import '../services/ytdlp.dart';
 import '../theme.dart';
 import '../widgets_leftover.dart';
@@ -73,10 +74,17 @@ class _Tile extends StatelessWidget {
     if (item.parts > 1) b.write('\n⚡ ${item.parts} hisse ek saath');
     if (item.speed > 0) b.write('${item.parts > 1 ? ' • ' : '\n'}${fmtBytes(item.speed)}/s');
     // Bacha hua waqt
-    if (item.speed > 0 && item.total > item.received && item.status == DlStatus.downloading) {
-      final sec = (item.total - item.received) ~/ item.speed;
+    final avg = item.steady;
+    if (avg > 0 && item.total > item.received && item.status == DlStatus.downloading) {
+      final sec = (item.total - item.received) ~/ avg;
       final t = sec >= 3600 ? '${sec ~/ 3600} ghante ${(sec % 3600) ~/ 60} min' : sec >= 60 ? '${sec ~/ 60} min' : '$sec sec';
       b.write(' • $t baqi');
+    }
+    if (item.status == DlStatus.downloading && item.capped && item.parts > 0 && item.parts < Settings.connections) {
+      b.write('\nYe site ${item.parts} se zyada connection nahi de rahi');
+    }
+    if (item.status == DlStatus.downloading && item.sideMs[1] > 20000 && item.sideMs[0] > 5000) {
+      b.write('\nApp saamne: ${fmtBytes(item.side(0))}/s, peeche: ${fmtBytes(item.side(1))}/s');
     }
     if (item.status == DlStatus.downloading && !item.isYtdlp && item.speed == 0 && item.why.isNotEmpty) {
       b.write('\nThora ruk kar khud chalegi: ${item.why}');
@@ -143,7 +151,7 @@ class _Tile extends StatelessWidget {
                     Text('${Downloads.kind(item)} • ${item.quality}',
                         style: TextStyle(color: NX.muted, fontSize: 11.5)),
                     Text(status2,
-                        maxLines: item.status == DlStatus.failed ? 6 : 4,
+                        maxLines: 6,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: color, fontSize: 11.5)),
                   ],

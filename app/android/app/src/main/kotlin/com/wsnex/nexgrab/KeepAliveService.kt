@@ -48,7 +48,54 @@ class KeepAliveService : Service() {
         } catch (_: Throwable) {}
     }
 
+    @Volatile private var awake = false
+
+    /**
+     * Android 14+ par WiFi lock sirf tab chalta hai jab app saamne ho. Doosri app khulte hi WiFi power-save mein chala
+     * jata hai aur download ki speed gir jati hai. Is liye peeche hone par apne hi router ko har 50 ms ek chhota
+     * (1 byte) packet: radio jagta rehta hai. Net ka data istemal nahi hota, sirf WiFi par, sirf download ke dauran.
+     */
+    private fun keepWifiAwake() {
+        if (awake) return
+        awake = true
+        Thread({
+            var sock: java.net.DatagramSocket? = null
+            var gw: java.net.InetAddress? = null
+            var look = 0L
+            while (awake) {
+                try {
+                    if (NexEngine.visible) { Thread.sleep(1000); continue }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now > look) {
+                        look = now + 20_000
+                        gw = gateway()
+                    }
+                    val g = gw
+                    if (g == null) { Thread.sleep(2000); continue }
+                    val s = sock ?: java.net.DatagramSocket().also { sock = it }
+                    s.send(java.net.DatagramPacket(byteArrayOf(0), 1, g, 9))
+                    Thread.sleep(50)
+                } catch (_: InterruptedException) {
+                } catch (_: Throwable) {
+                    try { sock?.close() } catch (_: Throwable) {}
+                    sock = null
+                    try { Thread.sleep(3000) } catch (_: Throwable) {}
+                }
+            }
+            try { sock?.close() } catch (_: Throwable) {}
+        }, "nx-wifi").apply { isDaemon = true; start() }
+    }
+
+    /** WiFi par hon to router ka pata, warna null */
+    private fun gateway(): java.net.InetAddress? {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val n = cm.activeNetwork ?: return null
+        if (cm.getNetworkCapabilities(n)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) != true) return null
+        return cm.getLinkProperties(n)?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }?.gateway
+    }
+
     override fun onDestroy() {
+        awake = false
         me = null
         try { wake?.release() } catch (_: Throwable) {}
         try { wifi?.release() } catch (_: Throwable) {}
@@ -107,6 +154,7 @@ class KeepAliveService : Service() {
         }
         me = this
         hold()
+        keepWifiAwake()
         // intent null = phone ne app maari thi aur ab service dobara chalai: engine uthao, downloads khud wahin se
         if (intent == null) try { NexEngine.ensure(applicationContext) } catch (_: Throwable) {}
         return START_STICKY
