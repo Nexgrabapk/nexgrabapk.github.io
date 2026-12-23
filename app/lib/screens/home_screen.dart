@@ -9,6 +9,7 @@ import '../services/downloads.dart';
 import '../services/settings.dart';
 import '../theme.dart';
 import 'accounts.dart';
+import 'batch_screen.dart';
 import '../widgets/nx_thumb.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -158,6 +159,13 @@ class HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 4),
+              TextButton.icon(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BatchScreen(onDownloads: widget.onStarted))),
+                icon: const Icon(Icons.table_rows_rounded, size: 18),
+                label: const Text('Zyada links ek saath (Excel / list)'),
               ),
               if (_error.isNotEmpty) ...[
                 const SizedBox(height: 8),
