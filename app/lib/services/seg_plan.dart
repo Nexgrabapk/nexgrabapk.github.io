@@ -151,6 +151,7 @@ class SegPlan {
       {void Function()? onChange,
       Duration Function(int n, bool all)? rest,
       int quiet = 6,
+      Duration? ramp,
       void Function()? abort,
       Future<Object>? stop}) {
     final n = max(1, workers);
@@ -159,16 +160,19 @@ class SegPlan {
             ? Duration(seconds: const [20, 45, 90, 180, 300][min(k, 5) - 1])
             : Duration(seconds: min(600, 90 * (1 << min(k - 1, 3))));
     final out = Completer<void>();
-    var allowed = n, active = 0, silent = 0, refused = 0;
+    // [ramp]: ek connection se shuru, data aata rahe to har [ramp] baad ek aur. Sab ek saath maangne par sakht
+    // server poora IP rok dete hain; is tarah jahan server roke wahin ruk jate hain.
+    var allowed = ramp == null ? n : 1, active = 0, silent = 0, refused = 0;
     var mark = received; // pichli poori rukawat par kitna aa chuka tha
     var closing = false, resting = false;
     Object? err, dropped;
     StackTrace? st;
-    Timer? timer;
+    Timer? timer, grow;
 
     void end() {
       if (active > 0 || out.isCompleted) return;
       timer?.cancel();
+      grow?.cancel();
       if (err != null) {
         out.completeError(err!, st);
       } else if (complete) {
@@ -220,6 +224,7 @@ class SegPlan {
         s.busy = false;
         active--;
         dropped = e.cause;
+        grow?.cancel(); // server ki had mil gayi
         if (active > 0) {
           allowed = active;
           refused++;
@@ -258,6 +263,16 @@ class SegPlan {
       out.complete();
     } else {
       pump();
+      if (ramp != null && n > 1) {
+        var seen = received;
+        grow = Timer.periodic(ramp, (t) {
+          if (closing || allowed >= n) return t.cancel();
+          if (received <= seen) return; // abhi data shuru nahi hua
+          seen = received;
+          raise();
+          pump();
+        });
+      }
     }
     return out.future;
   }

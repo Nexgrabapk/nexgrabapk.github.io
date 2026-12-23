@@ -1133,7 +1133,7 @@ class Downloads extends ChangeNotifier {
         show();
         saver.tick(Duration.zero);
         _changed(force: false);
-      }, quiet: yt ? 1 : 4, abort: () {
+      }, quiet: yt ? 1 : 4, ramp: const Duration(milliseconds: 700), abort: () {
         if (!all.isCancelled) all.cancel('stop');
       }, stop: item.token?.whenCancel);
       await saver.save();

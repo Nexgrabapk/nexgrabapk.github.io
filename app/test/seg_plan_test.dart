@@ -115,4 +115,26 @@ void main() {
     expect(plan.received, greaterThan(0));
     expect(plan.complete, isFalse);
   });
+
+  test('ramp: ek connection se shuru, 3 ki had wale server par baar baar nahi khatkhatata', () async {
+    final p = SegPlan.fresh(4000, 8, 10, (i) => 'r$i', span: 0);
+    var now = 0, most = 0, refused = 0, first = -1;
+    await p.run(8, (s, a, b) async {
+      if (first < 0) first = now;
+      if (now >= 3) {
+        refused++;
+        throw SegDrop('403');
+      }
+      now++;
+      most = most < now ? now : most;
+      while (s.next <= s.end) {
+        await Future.delayed(const Duration(milliseconds: 1));
+        s.have += 5;
+      }
+      now--;
+    }, ramp: const Duration(milliseconds: 15), rest: (_, __) => const Duration(minutes: 5));
+    expect(p.complete, true);
+    expect(most, 3);
+    expect(refused, 1);
+  });
 }

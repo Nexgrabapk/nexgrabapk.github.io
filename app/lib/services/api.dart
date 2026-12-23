@@ -7,6 +7,7 @@ import '../config.dart';
 import 'bg.dart';
 import 'fb_embed.dart';
 import 'local_extract.dart';
+import 'page_web.dart';
 import 'settings.dart';
 import 'tor.dart';
 import 'x_post.dart';
@@ -236,6 +237,14 @@ class Api {
       try {
         final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure(timeout: const Duration(minutes: 5)) ? Tor.I.dio() : null);
         if (pm != null) return pm;
+      } catch (_) {}
+      status.value = 'Page ko browser mein khol kar video dhoond raha hoon...';
+      try {
+        // Pehle dekho link seedhi file to nahi (zip, apk...): browser sirf web page ke liye
+        final f = await _probeFile(url);
+        if (f != null) return f;
+        final pw = await PageWeb.info(url).timeout(const Duration(seconds: 45), onTimeout: () => null);
+        if (pw != null) return pw;
       } catch (_) {}
     }
     // Universal: link kisi bhi file ka ho (zip, apk, pdf, video...) to asli naam/type ke saath seedha
