@@ -20,6 +20,11 @@ import 'ytdlp.dart';
 
 enum DlStatus { queued, preparing, downloading, done, failed, cancelled }
 
+/// Phone ki jagah khatam hone wali hai
+class _NoSpace implements Exception {
+  const _NoSpace();
+}
+
 class DownloadItem {
   final String id;
   final String url;
@@ -68,6 +73,7 @@ class DownloadItem {
   DateTime? _st;
   /// Khud dobara koshish kyun ho rahi hai (screen par asal wajah - "rabta toota" se kuch pata nahi chalta tha)
   String why = '';
+  bool recheck = false; // pichli dafa storage ka masla tha: aaya hua data jaanch lo
   /// Net tootne par khud dobara koshish (max 3, Tor par 6)
   int tries = 0;
   DateTime? retryAt;
@@ -390,6 +396,7 @@ class Downloads extends ChangeNotifier {
     if (item.active && !item.held) return;
     item.paused = false;
     item.held = false;
+    if (item.error.startsWith('Storage')) item.recheck = true;
     item.error = '';
     item.tries = 0;
     item.retryAt = null;
@@ -1006,6 +1013,22 @@ class Downloads extends ChangeNotifier {
       }
     }
     final pl = plan;
+    if (item.recheck) {
+      item.recheck = false;
+      await trimHoles(data, pl.segs);
+    }
+    // Jagah pehle hi dekh lo: beech mein bhar jaye to data kharab ho sakta hai
+    const spare = 150 * 1024 * 1024;
+    var free = await Bg.free(data.parent.path);
+    var freeAt = DateTime.now();
+    String full() => 'Storage: phone mein jagah kam hai. Khaali: ${fmtBytes(max(0, free))}, is file ko abhi '
+        '${fmtBytes(total - pl.received + spare)} chahiye. Jagah khaali karein phir ↻ dabayein (aaya hua data mehfooz hai).';
+    if (free >= 0 && free < total - pl.received + spare) {
+      item.path = path;
+      item.total = total;
+      await PlanSaver(meta, pl.toJson).save();
+      throw Exception(full());
+    }
     void show() {
       final o = pl.ordered;
       item.segGot = [for (final x in o) min(x.size, x.have)];
@@ -1039,6 +1062,11 @@ class Downloads extends ChangeNotifier {
             saver.tick();
             final now = fed = DateTime.now();
             item.why = '';
+            if (now.difference(freeAt).inSeconds >= 5) {
+              freeAt = now;
+              Bg.free(data.parent.path).then((v) => free = v);
+            }
+            if (free >= 0 && free < spare ~/ 3) throw const _NoSpace();
             if (now.difference(shown).inMilliseconds < 250) return;
             shown = now;
             show();
@@ -1064,10 +1092,20 @@ class Downloads extends ChangeNotifier {
             rh = hdr;
             throw SegDrop(e);
           }
+          if (e is _NoSpace) throw Exception(full());
           if (e is FileSystemException) {
-            throw Exception(e.osError?.errorCode == 28 || e.osError?.errorCode == 112
+            free = await Bg.free(data.parent.path);
+            if (free >= 0 && free < spare) throw Exception(full());
+            final os = e.osError?.errorCode ?? 0;
+            // Waqti masla (jagah mojood hai): file dobara khol kar koshish
+            if (os != 28 && os != 112 && f < tries) {
+              await Future.delayed(Duration(seconds: f * 2));
+              return;
+            }
+            item.recheck = true;
+            throw Exception(os == 28 || os == 112
                 ? 'Storage: phone / disk mein jagah khatam. ${fmtBytes(total)} ki file ke liye jagah khaali karein, phir ↻ dabayein (aaya hua data mehfooz hai).'
-                : 'Storage: file likhi nahi ja saki (${reason(e)})');
+                : 'Storage: file likhi nahi ja saki (${e.message}, code $os, khaali ${free < 0 ? '?' : fmtBytes(free)})');
           }
           if (f >= tries) {
             if (e is DioException && code > 0) rethrow;

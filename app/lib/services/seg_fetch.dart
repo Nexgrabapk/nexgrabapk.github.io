@@ -60,6 +60,39 @@ Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int t
   if (sg.next <= last()) throw const SocketException('Rabta beech mein toot gaya');
 }
 
+/// Storage bharne par aakhri likha hua data kabhi disk tak nahi pahunchta (wahan khaali zero reh jate hain).
+/// Har hisse ka aakhri [back] dekho: jahan se poora 4 KB zero ho, wahin se dobara utaaro.
+Future<void> trimHoles(File f, Iterable<Seg> segs, {int back = 32 << 20}) async {
+  final raf = await f.open();
+  try {
+    for (final s in segs) {
+      var at = max(s.start, s.next - back);
+      at = min(s.next, (at + 4095) & ~4095);
+      await raf.setPosition(at);
+      while (at < s.next) {
+        final b = await raf.read(min(1 << 20, s.next - at));
+        if (b.isEmpty) break;
+        var hole = -1;
+        for (var p = 0; p < b.length && hole < 0; p += 4096) {
+          final e = min(p + 4096, b.length);
+          var i = p;
+          while (i < e && b[i] == 0) {
+            i++;
+          }
+          if (i == e) hole = p;
+        }
+        if (hole >= 0) {
+          s.have = at + hole - s.start;
+          break;
+        }
+        at += b.length;
+      }
+    }
+  } finally {
+    await raf.close();
+  }
+}
+
 /// Naqsha (.parts) likhne wala: ek waqt mein ek hi likhai, aur pehle alag file phir naam badal kar -
 /// app beech mein maari jaye to bhi purana naqsha salamat rahe (warna download zero se).
 class PlanSaver {

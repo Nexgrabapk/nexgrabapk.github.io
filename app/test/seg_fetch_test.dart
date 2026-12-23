@@ -195,4 +195,15 @@ void main() {
         throwsA(isA<DioException>()));
     expect(w.elapsed.inSeconds, lessThan(3));
   });
+
+  test('storage bharne se reh gaye khaali tukre pakre jate hain, theek hissa nahi chhera jata', () async {
+    final f = File('${(await Directory.systemTemp.createTemp('h')).path}/x');
+    final b = Uint8List(400000)..fillRange(0, 400000, 7);
+    b.fillRange(120 * 1024, 200000, 0); // pehle hisse ka aakhir disk tak nahi pahuncha
+    await f.writeAsBytes(b);
+    final one = Seg(0, 199999, 'a', have: 200000), two = Seg(200000, 399999, 'b', have: 150001);
+    await trimHoles(f, [one, two]);
+    expect(one.have, 120 * 1024);
+    expect(two.have, 150001);
+  });
 }

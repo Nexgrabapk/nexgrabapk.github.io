@@ -92,6 +92,19 @@ object NexEngine {
                         }
                     }
                     "stop" -> app.stopService(i)
+                    // Is folder wali storage mein khaali jagah (bytes)
+                    "free" -> {
+                        result.success(android.os.StatFs(call.argument<String>("path")!!).availableBytes); return@setMethodCallHandler
+                    }
+                    // Pichli install ki files: Android nayi install ko nahi dikhata, user folder ki ijazat de to dikhti hain
+                    "oldList" -> {
+                        val a = host?.get()
+                        if (OldFiles.tree(app) != null || a == null) result.success(OldFiles.list(app)) else a.pickOldFolder(result)
+                        return@setMethodCallHandler
+                    }
+                    "oldDelete" -> {
+                        result.success(OldFiles.delete(app, call.argument<List<String>>("uris") ?: emptyList())); return@setMethodCallHandler
+                    }
                     // Xiaomi waghera background mein band na karein
                     "battery" -> {
                         val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager

@@ -37,6 +37,21 @@ class Leftovers {
     return out;
   }
 
+  /// Pichli install ki files mein se adhoore tukre jo list ki kisi namukammal entry ke nahi
+  static List<Map> pickOld(List<Map> all, Iterable<String> keep) {
+    final safe = keep.map(_name).toSet();
+    return [
+      for (final m in all)
+        if (baseOf('${m['name']}') case final b? when !safe.contains(_name(b))) m
+    ];
+  }
+
+  /// List ki namukammal entries ki files (inhein kabhi mat chhero)
+  static Set<String> get keep => {
+        for (final e in Downloads.I.items)
+          if (e.status != DlStatus.done) e.path
+      };
+
   static Future<Directory> ytTemp(String id) async => Directory('${(await getTemporaryDirectory()).path}/ytdlp/$id');
 
   static Future<List<FileSystemEntity>> find() async {

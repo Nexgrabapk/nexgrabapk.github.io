@@ -22,6 +22,32 @@ class MainActivity : FlutterActivity() {
         // Saare channels NexEngine mein (engine ke saath ek dafa)
     }
 
+    private var oldResult: io.flutter.plugin.common.MethodChannel.Result? = null
+
+    internal fun pickOldFolder(r: io.flutter.plugin.common.MethodChannel.Result) {
+        oldResult?.success(null)
+        oldResult = r
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:Download/NexGrab"))
+        }
+        try { startActivityForResult(i, 7301) } catch (_: Throwable) { oldResult = null; r.success(null) }
+    }
+
+    @Deprecated("FlutterActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != 7301) { super.onActivityResult(requestCode, resultCode, data); return }
+        val r = oldResult ?: return
+        oldResult = null
+        val u = data?.data
+        try {
+            if (resultCode == RESULT_OK && u != null) contentResolver.takePersistableUriPermission(u,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            r.success(OldFiles.list(this))
+        } catch (_: Throwable) { r.success(null) }
+    }
+
     private val hooked = java.util.WeakHashMap<android.webkit.WebView, Boolean>()
 
     internal fun hookWebViews(v: android.view.View?) {

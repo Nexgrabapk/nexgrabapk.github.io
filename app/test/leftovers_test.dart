@@ -19,4 +19,11 @@ void main() {
     expect(await d.list().length, 5);
     await d.delete(recursive: true);
   });
+
+  test('pichli install ki files: sirf adhoore tukre, list wali aur mukammal mehfooz', () {
+    final all = [
+      for (final n in ['a.mkv', 'a.mkv.nxpart', 'b.zip.part0', 'chal.mkv.nxpart', 'chal.mkv.parts', 'x.part1.rar']) {'name': n}
+    ];
+    expect([for (final m in Leftovers.pickOld(all, ['/x/chal.mkv', ''])) m['name']], ['a.mkv.nxpart', 'b.zip.part0']);
+  });
 }

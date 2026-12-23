@@ -112,7 +112,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() {});
                 },
               ),
-              const LeftoverBar(always: true),
+              const LeftoverBar(),
               Text('Download chalte waqt app background mein bhi chalti rehti hai (notification).',
                   style: TextStyle(color: NX.muted, fontSize: 12)),
             ],

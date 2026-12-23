@@ -78,6 +78,21 @@ class Bg {
     } catch (_) {}
   }
 
+  /// Khaali jagah (bytes). Pata na chale to -1
+  static Future<int> free(String dir) async {
+    if (!Platform.isAndroid) return -1;
+    try {
+      return await _ch.invokeMethod<int>('free', {'path': dir}) ?? -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  /// Download/NexGrab ki saari files, pichli install wali bhi. null = ijazat nahi mili
+  static Future<List<Map>?> oldList() async => (await _ch.invokeMethod<List>('oldList'))?.cast<Map>();
+
+  static Future<int> oldDelete(List<String> uris) async => await _ch.invokeMethod<int>('oldDelete', {'uris': uris}) ?? 0;
+
   /// Nayi file Gallery / WhatsApp mein dikhe.
   static Future<void> scan(String path) async {
     if (!Platform.isAndroid || path.isEmpty) return;
