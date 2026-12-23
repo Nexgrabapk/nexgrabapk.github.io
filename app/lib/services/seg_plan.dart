@@ -141,10 +141,14 @@ class SegPlan {
     return n;
   }
 
+  /// Ruke hue connection ke baad agla kab aazmana hai: pehle jaldi, server mana hi karta rahe to kam se kam
+  static Duration knock(int k) => Duration(seconds: const [4, 8, 15, 30, 60, 120, 300][min(max(k, 1), 7) - 1]);
+
   /// [workers] tak connections chalao. [fetch] tukra (from..to) laye aur `s.have` barhaye.
   ///
   /// Server connection roke ([SegDrop]):
-  ///  - doosre connections chal rahe hon to utne par hi raazi raho, aur [rest] (all: false) ke baad sirf EK aur aazmao
+  ///  - doosre connections chal rahe hon to wo chalte rahein, aur [rest] (all: false) ke baad sirf EK aur aazmao. Wo chal
+  ///    pare to foran agla: ek dafa ka rukna (Tor / kamzor net) poori download ko 1 connection par na atkaye
   ///  - koi bhi na chal raha ho to sab ruk jao, [rest] (all: true) ke baad sirf EK connection se dobara
   /// Server ko baar baar khatkhatane se wo poora IP rok deta hai. [quiet] dafa lagatar kuch na mile: [SegStalled].
   Future<void> run(int workers, Future<void> Function(Seg s, int from, int to) fetch,
@@ -158,7 +162,7 @@ class SegPlan {
     final wait = rest ??
         (int k, bool all) => all
             ? Duration(seconds: const [20, 45, 90, 180, 300][min(k, 5) - 1])
-            : Duration(seconds: min(600, 90 * (1 << min(k - 1, 3))));
+            : knock(k);
     final out = Completer<void>();
     // [ramp]: ek connection se shuru, data aata rahe to har [ramp] baad ek aur. Sab ek saath maangne par sakht
     // server poora IP rok dete hain; is tarah jahan server roke wahin ruk jate hain.
@@ -199,17 +203,11 @@ class SegPlan {
       allowed = min(n, allowed + 1);
     }
 
-    void later(Duration d, void Function() f) {
-      timer?.cancel();
-      timer = Timer(d, () {
-        timer = null;
-        if (closing) return;
-        f();
-        pump();
-        // Ek connection chal para: thori der baad ek aur aazmao (wo bhi ruka to ye timer badal jata hai)
-        if (timer == null && allowed < n) later(wait(max(1, refused), false), raise);
-      });
-    }
+    // Naya connection jo abhi aazmaya ja raha hai; us par data aaye to agla
+    Seg? trial;
+    var trialHave = 0;
+    var trialAt = DateTime.now();
+    var nextAt = DateTime.now();
 
     Future<void> serve(Seg s) async {
       try {
@@ -224,18 +222,25 @@ class SegPlan {
         s.busy = false;
         active--;
         dropped = e.cause;
-        grow?.cancel(); // server ki had mil gayi
+        if (identical(trial, s)) trial = null;
         if (active > 0) {
           allowed = active;
           refused++;
-          if (!closing) later(wait(refused, false), raise);
+          nextAt = DateTime.now().add(wait(refused, false));
         } else if (!closing) {
           silent = received > mark ? 1 : silent + 1;
           mark = received;
           if (silent > quiet) return close();
           allowed = 1;
           resting = true;
-          later(wait(silent, true), () => resting = false);
+          refused = max(refused, 4); // sab ruk gaye the: ab ehtiyat se barho
+          timer?.cancel();
+          timer = Timer(wait(silent, true), () {
+            if (closing) return;
+            resting = false;
+            nextAt = DateTime.now().add(wait(refused, false));
+            pump();
+          });
         }
       } catch (e, t) {
         s.busy = false;
@@ -253,6 +258,11 @@ class SegPlan {
         final s = take();
         if (s == null) break;
         active++;
+        if (active > 1) {
+          trial = s;
+          trialHave = s.have;
+          trialAt = DateTime.now();
+        }
         serve(s);
         onChange?.call();
       }
@@ -263,11 +273,18 @@ class SegPlan {
       out.complete();
     } else {
       pump();
-      if (ramp != null && n > 1) {
+      if (n > 1) {
         var seen = received;
-        grow = Timer.periodic(ramp, (t) {
-          if (closing || allowed >= n) return t.cancel();
-          if (received <= seen) return; // abhi data shuru nahi hua
+        grow = Timer.periodic(ramp ?? const Duration(milliseconds: 20), (t) {
+          if (closing || resting || allowed >= n) return;
+          final x = trial;
+          if (x != null) {
+            // Abhi jur raha hai (Tor par kai second lagte hain): 3 sec se zyada intezar mat karo
+            if (x.busy && x.have <= trialHave && DateTime.now().difference(trialAt).inSeconds < 3) return;
+            if (x.have > trialHave) refused = 0; // chal para
+            trial = null;
+          }
+          if (received <= seen || DateTime.now().isBefore(nextAt)) return;
           seen = received;
           raise();
           pump();

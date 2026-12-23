@@ -74,7 +74,7 @@ class DownloadItem {
   DateTime? _st;
   /// Khud dobara koshish kyun ho rahi hai (screen par asal wajah - "rabta toota" se kuch pata nahi chalta tha)
   String why = '';
-  bool capped = false; // site mazeed connections nahi de rahi
+  String capWhy = ''; // baqi connections kyun ruke (server ka asal jawab)
   // Asli raftaar app saamne [0] aur peeche [1]: bytes aur milliseconds
   final sideB = [0, 0], sideMs = [0, 0];
   final _avg = <(DateTime, int)>[]; // pichle 30 sec: "kitna waqt baqi" ek pal ki susti se 9 ghante na ban jaye
@@ -1014,7 +1014,7 @@ class Downloads extends ChangeNotifier {
       throw Exception('Yehi file pehle se download ho rahi hai');
     }
 
-    final n = item.single ? 1 : connectionsFor(real, Tor.I.isOn ? min(4, Settings.connections) : Settings.connections,
+    final n = item.single ? 1 : connectionsFor(real, Settings.connections,
         shared: items.any((o) => !identical(o, item) && o.running && Uri.tryParse(o.url)?.host == Uri.tryParse(url)?.host));
     item.parts = n;
     // YouTube (googlevideo) 10MB ke tukre maangta hai. Baqi sab: poora hissa ek hi request mein (IDM jaisa) - data
@@ -1170,10 +1170,10 @@ class Downloads extends ChangeNotifier {
           if (last != null) throw Exception('Site ne mana kiya: $last');
           final no = code == 403 || code == 429 || code == 503; // foran maan lo, dobara mat khatkhatao
           // Baqi connections par data aa raha hai aur yahan bilkul nahi: ye bhi server ki rukawat hai (bas chup chaap)
-          final shut = code == 0 && f >= 2 && DateTime.now().difference(fed).inSeconds < 20;
+          final shut = code == 0 && sg.have <= had && pl.segs.where((x) => x.busy).length > 1 && DateTime.now().difference(fed).inSeconds < 20;
           if (no || shut) {
             fails[sg] = 0;
-            item.capped = true;
+            item.capWhy = item.why;
             // Asli link badal gaya / khatam ho gaya ho to agli dafa website wale link se naya milega
             real = url;
             rh = hdr;

@@ -137,4 +137,36 @@ void main() {
     expect(most, 3);
     expect(refused, 1);
   });
+
+  test('ek do dafa rukna (Tor) poori download ko 1 connection par nahi atkata: phir 8 tak', () async {
+    final p = SegPlan.fresh(80000, 8, 10, (i) => 'r$i', span: 0);
+    var now = 0, most = 0, no = 0, asked = 0;
+    await p.run(8, (s, a, b) async {
+      asked++;
+      if (now > 0 && (asked == 2 || asked == 3 || asked == 6)) {
+        no++;
+        throw SegDrop('reset');
+      }
+      now++;
+      most = max(most, now);
+      while (s.next <= s.end) {
+        await Future.delayed(const Duration(milliseconds: 1));
+        s.have += 20;
+      }
+      now--;
+    }, ramp: const Duration(milliseconds: 5), rest: (k, _) => Duration(milliseconds: 10 * k));
+    expect(p.complete, true);
+    expect(no, 3);
+    expect(most, 8);
+  });
+
+  test('sakht server: kisi bhi 60 second mein 5 se zyada dafa nahi khatkhatate', () {
+    final at = <int>[0];
+    for (var k = 1; k < 12; k++) {
+      at.add(at.last + SegPlan.knock(k).inSeconds);
+    }
+    for (final a in at) {
+      expect(at.where((x) => x >= a && x < a + 60).length, lessThanOrEqualTo(5));
+    }
+  });
 }

@@ -80,8 +80,8 @@ class _Tile extends StatelessWidget {
       final t = sec >= 3600 ? '${sec ~/ 3600} ghante ${(sec % 3600) ~/ 60} min' : sec >= 60 ? '${sec ~/ 60} min' : '$sec sec';
       b.write(' • $t baqi');
     }
-    if (item.status == DlStatus.downloading && item.capped && item.parts > 0 && item.parts < Settings.connections) {
-      b.write('\nYe site ${item.parts} se zyada connection nahi de rahi');
+    if (item.status == DlStatus.downloading && item.capWhy.isNotEmpty && item.parts > 0 && item.parts < Settings.connections) {
+      b.write('\nBaqi connections ruke (${item.capWhy}), dobara koshish jaari');
     }
     if (item.status == DlStatus.downloading && item.sideMs[1] > 20000 && item.sideMs[0] > 5000) {
       b.write('\nApp saamne: ${fmtBytes(item.side(0))}/s, peeche: ${fmtBytes(item.side(1))}/s');
