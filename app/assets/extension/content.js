@@ -40,6 +40,17 @@
     return body;
   }
 
+  // YouTube playlist / mix: saare videos NexGrab ki list mein
+  function listBtn(body) {
+    let l = '';
+    try { const u = new URL(pageUrl()); if (/(^|\.)youtube\.com$/.test(u.hostname)) l = u.searchParams.get('list') || ''; } catch (e) {}
+    if (!l) return;
+    const b = S('button', 'nxg-q');
+    b.textContent = l.startsWith('RD') ? '☰ Poora mix (50 videos tak)' : '☰ Poori playlist (sab videos)';
+    b.onclick = (ev) => { ev.stopPropagation(); send({ type: 'grab', url: pageUrl(), list: true }); closePanel(); };
+    body.appendChild(b);
+  }
+
   btn.addEventListener('mouseenter', () => clearTimeout(hideT));
   btn.addEventListener('mouseleave', hideSoon);
   btn.addEventListener('click', async (e) => {
@@ -47,6 +58,7 @@
     const v = cur;
     const src = v && v.currentSrc && /^https?:/.test(v.currentSrc) ? v.currentSrc : '';
     const body = openPanel('<div class="nxg-msg">Resolutions dhoondh raha hai…</div>');
+    listBtn(body);
     const r = await send({ type: 'info', url: pageUrl(), src, title: (window.top === window ? document.title : '') });
     if (!r.ok) {
       body.innerHTML = r.off
@@ -56,6 +68,7 @@
       const w = S('button', 'nxg-q'); w.textContent = 'Website par try karo';
       w.onclick = () => { send({ type: 'site', url: pageUrl() }); closePanel(); };
       body.appendChild(w);
+      listBtn(body);
       return;
     }
     const d = r.data; body.innerHTML = '';
@@ -74,6 +87,7 @@
       };
       body.appendChild(b);
     });
+    listBtn(body);
   });
 
   document.addEventListener('click', (e) => { if (panel.isConnected && !panel.contains(e.target) && e.target !== btn) closePanel(); }, true);

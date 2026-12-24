@@ -7,6 +7,7 @@ import 'api.dart';
 import 'bg.dart';
 import 'downloads.dart';
 import 'settings.dart';
+import 'ytdlp.dart';
 
 enum RowState { idle, busy, ok, fail }
 
@@ -27,6 +28,9 @@ class Batch extends ChangeNotifier {
   String want = 'best'; // best, 1080, 720, 480, 360, audio
   bool running = false;
   bool _stop = false;
+
+  /// List se shuru hue downloads: 50 dafa "Download complete" window na khule
+  static final started = <String>{};
 
   int count(RowState s) => rows.where((r) => r.state == s).length;
   int get left => rows.where((r) => r.url.isNotEmpty && r.state != RowState.ok).length;
@@ -57,7 +61,7 @@ class Batch extends ChangeNotifier {
   }
 
   /// Links [at] row se neeche tak bharo (khaali rows pehle). Jo pehle se list mein hain wo dobara nahi. Kitne naye.
-  int add(List<String> links, {int at = 0}) {
+  int add(List<String> links, {int at = 0, Map<String, String> names = const {}}) {
     final have = {for (final r in rows) r.url};
     var i = at, n = 0;
     for (final l in links) {
@@ -66,9 +70,9 @@ class Batch extends ChangeNotifier {
         i++;
       }
       if (i < rows.length) {
-        rows[i] = BatchRow(l);
+        rows[i] = BatchRow(l, RowState.idle, names[l] ?? '');
       } else {
-        rows.add(BatchRow(l));
+        rows.add(BatchRow(l, RowState.idle, names[l] ?? ''));
       }
       n++;
     }
@@ -97,6 +101,13 @@ class Batch extends ChangeNotifier {
     changed();
   }
 
+  /// [s] second ruko (Roko dabane par foran bas)
+  Future<void> _rest(int s) async {
+    for (var i = 0; i < s && !_stop; i++) {
+      await Future.delayed(const Duration(seconds: 1));
+    }
+  }
+
   void stop() {
     _stop = true;
     notifyListeners();
@@ -110,25 +121,46 @@ class Batch extends ChangeNotifier {
     notifyListeners();
     try {
       final tried = <BatchRow>{};
+      var blocks = 0;
       while (!_stop) {
         final r = rows.where((r) => r.url.isNotEmpty && r.state != RowState.ok && !tried.contains(r)).firstOrNull;
         if (r == null) break;
         tried.add(r);
         final url = r.url;
+        // YouTube: saare videos ek dam poochne par wo "bot" keh kar rok deta hai. Do hi aage rakho, baqi apni baari par
+        if (Api.platformOf(url) == 'YouTube') {
+          while (!_stop && Downloads.I.items.where((d) => d.active && !d.held && started.contains(d.id)).length > Settings.maxParallel) {
+            await _rest(2);
+          }
+          if (_stop) break;
+          if (r.url != url || !rows.contains(r)) continue;
+        }
+        final name = r.note;
         r.state = RowState.busy;
-        r.note = '';
         notifyListeners();
         try {
           final info = await Api.fetchInfo(url);
           if (r.url != url || !rows.contains(r)) continue; // is dauran badal diya / hata diya
           final q = pick(info.qualities, want);
-          Downloads.I.start(info, q);
+          started.add(Downloads.I.start(info, q).id);
+          blocks = 0;
           r.state = RowState.ok;
           r.note = '${info.title} • ${q.label}';
         } catch (e) {
-          if (r.url != url) continue;
+          if (r.url != url || !rows.contains(r)) continue;
+          if (YtDlp.isBotBlock(e) && ++blocks <= 4) {
+            // Baqi videos zaya karne ki jagah: ruko, phir isi video se aage
+            r.state = RowState.idle;
+            r.note = 'YouTube ne roka: ${blocks * 3} minute baad khud dobara';
+            tried.remove(r);
+            notifyListeners();
+            await _rest(blocks * 180);
+            if (r.note.startsWith('YouTube ne roka')) r.note = name;
+            continue;
+          }
           r.state = RowState.fail;
           r.note = '$e'.replaceFirst('Exception: ', '').split('\n').first;
+          if (YtDlp.isBotBlock(e)) _stop = true; // kai dafa ruk kar bhi mana: aaj ke liye bas, list mehfooz hai
         }
         changed();
       }

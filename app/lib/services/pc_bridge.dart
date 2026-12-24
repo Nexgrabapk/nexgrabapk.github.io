@@ -111,7 +111,7 @@ class PcBridge {
           return send(200, {'ok': true});
         case '/grab':
           final u = (j['url'] ?? '').toString();
-          if (u.startsWith('http')) onGrab?.call(u);
+          if (u.startsWith('http')) onGrab?.call(j['list'] == true ? 'list:$u' : u);
           return send(200, {'ok': true});
         case '/file':
           // Chrome ka apna download: NexGrab pakar leta hai (cookies + referer ke saath, hisson mein)
@@ -153,7 +153,7 @@ class PcBridge {
             } else {
               return send(422, {
                 'error': '${err ?? 'Video nahi mili'}'.replaceFirst('Exception: ', '').replaceFirst('ApiException: ', '') +
-                    (media.isEmpty ? '. Video ko chala (play) kar ke dobara Download dabayein.' : '')
+                    (media.isEmpty && !YtDlp.isBotBlock('$err') ? '. Video ko chala (play) kar ke dobara Download dabayein.' : '')
               });
             }
           }

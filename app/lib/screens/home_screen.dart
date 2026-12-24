@@ -7,6 +7,8 @@ import '../services/api.dart';
 import '../services/tor.dart';
 import '../services/downloads.dart';
 import '../services/settings.dart';
+import '../services/batch.dart';
+import '../services/ytdlp.dart';
 import '../theme.dart';
 import 'accounts.dart';
 import 'batch_screen.dart';
@@ -31,7 +33,7 @@ class HomeScreenState extends State<HomeScreen> {
   void setLink(String text) {
     final url = Api.extractUrl(text) ?? text.trim();
     _ctrl.text = url;
-    _fetch();
+    text.startsWith('list:') ? _playlist() : _fetch();
   }
 
   Future<void> _paste() async {
@@ -47,6 +49,33 @@ class HomeScreenState extends State<HomeScreen> {
   /// Har nayi talaash ka number: purani ka jawab der se aaye to chhor do (naya link pehle)
   int _gen = 0;
 
+  /// Poori playlist / mix: saare videos list wali screen mein, quality chuno aur sab download
+  Future<void> _playlist() async {
+    final g = ++_gen;
+    final url = Api.extractUrl(_ctrl.text) ?? '';
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _loading = true;
+      _error = '';
+      _info = null;
+    });
+    Api.status.value = 'Playlist ke videos ki list nikal raha hoon...';
+    try {
+      final (name, l) = await YtDlp.playlist(url).timeout(const Duration(seconds: 120),
+          onTimeout: () => throw Exception('Bahut der lag gayi - net check karein aur dobara try karein'));
+      if (g != _gen || !mounted) return;
+      Batch.I.load();
+      final n = Batch.I.add([for (final v in l) v.$2], names: {for (final v in l) v.$2: v.$1});
+      _ctrl.clear();
+      _snack(n == l.length ? '$name: $n videos list mein' : '$name: $n naye videos, ${l.length - n} pehle se list mein thay');
+      Navigator.push(context, MaterialPageRoute(builder: (_) => BatchScreen(onDownloads: widget.onStarted)));
+    } catch (e) {
+      if (g == _gen && mounted) setState(() => _error = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (g == _gen && mounted) setState(() => _loading = false);
+    }
+  }
+
   Future<void> _fetch() async {
     final g = ++_gen;
     final url = Api.extractUrl(_ctrl.text) ?? '';
@@ -54,6 +83,7 @@ class HomeScreenState extends State<HomeScreen> {
       setState(() => _error = 'Sahi link paste karein (https:// se shuru)');
       return;
     }
+    if (YtDlp.isListPage(url)) return _playlist();
     FocusScope.of(context).unfocus();
     setState(() {
       _loading = true;
@@ -160,6 +190,19 @@ class HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
+              if (YtDlp.hasList(Api.extractUrl(_ctrl.text) ?? '')) ...[
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(42),
+                    side: BorderSide(color: NX.violet.withValues(alpha: 0.6)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: _playlist,
+                  icon: const Icon(Icons.playlist_play_rounded, size: 20),
+                  label: Text(YtDlp.isMix(Api.extractUrl(_ctrl.text)!) ? 'Poora mix (50 videos tak)' : 'Poori playlist (sab videos)'),
+                ),
+              ],
               const SizedBox(height: 4),
               TextButton.icon(
                 style: TextButton.styleFrom(visualDensity: VisualDensity.compact),

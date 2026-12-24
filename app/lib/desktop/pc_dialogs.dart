@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/api.dart';
+import '../services/batch.dart';
 import '../services/downloads.dart';
 import '../services/extension_export.dart';
 import '../services/settings.dart';
@@ -153,7 +154,8 @@ class PcDialogs {
     final r = _progress.remove(it.id);
     if (nav != null && r != null && r.isActive) nav.removeRoute(r);
     if (!Platform.isWindows) return;
-    if (await PcWinHost.I.done(it, showDoneBox) || !showDoneBox || PcWinHost.I.count >= PcWinHost.maxWindows) return;
+    final box = showDoneBox && !Batch.started.contains(it.id);
+    if (await PcWinHost.I.done(it, box) || !box || PcWinHost.I.count >= PcWinHost.maxWindows) return;
     await PcShell.I.showMain();
     final ctx = _ctx;
     if (ctx == null || !ctx.mounted) return;

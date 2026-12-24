@@ -116,11 +116,11 @@ class YtDlp {
         if (j['_type'] == 'playlist' && j['entries'] is List && (j['entries'] as List).isNotEmpty) {
           final first = (j['entries'] as List).firstWhere((e) => e is Map, orElse: () => null);
           if (first is Map<String, dynamic>) {
-            if (Platform.isAndroid) _infoJson[_ik(url, proxy)] = (jsonEncode(first), DateTime.now());
+            _infoJson[_ik(url, proxy)] = (jsonEncode(first), DateTime.now());
             return first;
           }
         }
-        if (Platform.isAndroid && s != null) _infoJson[_ik(url, proxy)] = (s, DateTime.now());
+        if (s != null) _infoJson[_ik(url, proxy)] = (s, DateTime.now());
         return j;
       }
       throw Exception('Video ki details nahi mili');
@@ -128,6 +128,48 @@ class YtDlp {
       throw Exception(nice(e.message ?? 'Video nahi mili'));
     }
   }
+
+  /// YouTube link ke saath playlist / mix hai?
+  static bool hasList(String url) {
+    final u = Uri.tryParse(url);
+    return u != null && RegExp(r'(^|\.)(youtube\.com|youtu\.be)$').hasMatch(u.host) && (u.queryParameters['list'] ?? '').isNotEmpty;
+  }
+
+  /// Sirf playlist ka page (koi ek video nahi)
+  static bool isListPage(String url) => hasList(url) && Uri.parse(url).path.startsWith('/playlist');
+
+  /// Mix (RD...) YouTube khud banata hai aur khatam nahi hota
+  static bool isMix(String url) => hasList(url) && Uri.parse(url).queryParameters['list']!.startsWith('RD');
+
+  /// Playlist ke saare videos: (naam, link). Ek hi halki request - har video ka page nahi kholta.
+  static Future<(String, List<(String, String)>)> playlist(String url) async {
+    _wire();
+    final max = isMix(url) ? 50 : 500;
+    try {
+      final s = Platform.isWindows
+          ? await DesktopYtDlp.info(url, list: max).catchError((e) => throw PlatformException(code: 'x', message: '$e'.replaceFirst('Exception: ', '')))
+          : await _ch.invokeMethod<String>('info', {'url': url, 'list': max});
+      final r = parseList(jsonDecode(s ?? '{}'));
+      if (r.$2.isEmpty) throw Exception('Is playlist mein koi video nahi mili (private ho sakti hai)');
+      return r;
+    } on PlatformException catch (e) {
+      throw Exception(nice(e.message ?? 'Playlist nahi mili'));
+    }
+  }
+
+  static (String, List<(String, String)>) parseList(dynamic j) {
+    if (j is! Map) return ('', const []);
+    final out = <String, String>{};
+    for (final e in j['entries'] is List ? j['entries'] as List : const []) {
+      if (e is! Map) continue;
+      final id = '${e['id'] ?? ''}', t = '${e['title'] ?? ''}';
+      if (!RegExp(r'^[\w-]{11}$').hasMatch(id) || RegExp(r'^\[(Private|Deleted) video\]$').hasMatch(t)) continue;
+      out.putIfAbsent('https://www.youtube.com/watch?v=$id', () => t);
+    }
+    return ('${j['title'] ?? 'Playlist'}', [for (final e in out.entries) (e.value, e.key)]);
+  }
+
+  static bool isBotBlock(Object e) => '$e'.contains('YouTube ne thori der');
 
   static String nice(String raw) {
     // Har extractor error ke peeche yt-dlp apna lamba note lagata hai ("...Confirm you are on the latest version") -
@@ -246,9 +288,13 @@ class YtDlp {
 
   static Future<String> _download(String id, String url, String q,
       {String? proxy, bool h264 = true, int conns = 8, String? referer, void Function(double p, String stage)? onProgress, bool alt = false, bool fresh = false}) async {
+    // Pehli koshish: Grab wali taaza maloomat (45 min tak). Dobara koshish (alt) hamesha site se naye sire se.
+    final c = (alt || fresh) ? null : _infoJson[_ik(url, proxy)];
+    final info = (c != null && DateTime.now().difference(c.$2) < const Duration(minutes: 45)) ? c.$1 : null;
     if (Platform.isWindows) {
+      if (!fresh) _stopped.remove(id);
       try {
-        return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, alt: alt, referer: referer, onLine: (p, line) {
+        return await DesktopYtDlp.download(id, url, q, proxy: proxy, conns: conns, alt: alt, referer: referer, info: info, onLine: (p, line) {
           if (line == 'convert') {
             onProgress?.call(1, 'convert');
             return;
@@ -258,15 +304,16 @@ class YtDlp {
           onProgress?.call(p, 'download');
         });
       } catch (e) {
+        if (info != null && !_stopped.contains(id) && !'$e'.contains('Cancel')) {
+          _infoJson.remove(_ik(url, proxy));
+          return await _download(id, url, q, proxy: proxy, h264: h264, conns: conns, referer: referer, onProgress: onProgress, alt: alt, fresh: true);
+        }
         throw Exception(nice('$e'.replaceFirst('Exception: ', '')));
       }
     }
     _wire();
     if (!fresh) _stopped.remove(id);
     if (onProgress != null) _progress[id] = onProgress;
-    // Pehli koshish: Grab wali taaza maloomat (45 min tak). Dobara koshish (alt) hamesha site se naye sire se.
-    final c = (alt || fresh) ? null : _infoJson[_ik(url, proxy)];
-    final info = (c != null && DateTime.now().difference(c.$2) < const Duration(minutes: 45)) ? c.$1 : null;
     try {
       final p = await _ch.invokeMethod<String>('download',
           {'id': id, 'url': url, 'q': q, 'proxy': proxy, 'h264': h264, 'conns': conns, 'alt': alt, 'referer': referer, 'info': info, 'jsc': await JscWeb.arg()});
@@ -318,11 +365,11 @@ class YtDlp {
   }
 
   static Future<void> cancel(String id) async {
+    _stopped.add(id);
     if (Platform.isWindows) {
       DesktopYtDlp.cancel(id);
       return;
     }
-    _stopped.add(id);
     try {
       await _ch.invokeMethod('cancel', {'id': id});
     } catch (_) {}

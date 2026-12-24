@@ -55,7 +55,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       }
       if (msg.type === 'dl') return reply({ ok: true, data: await call('/download', { token: msg.token, qid: msg.qid }) });
       if (msg.type === 'grab') {
-        if (await appUp()) { await call('/grab', { url: msg.url }); return reply({ ok: true }); }
+        if (await appUp()) { await call('/grab', { url: msg.url, list: !!msg.list }); return reply({ ok: true }); }
         chrome.tabs.create({ url: SITE + encodeURIComponent(msg.url) }); return reply({ ok: true, site: true });
       }
       if (msg.type === 'site') { chrome.tabs.create({ url: SITE + encodeURIComponent(msg.url) }); return reply({ ok: true }); }

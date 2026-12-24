@@ -363,6 +363,13 @@ class YtDlpBridge(private val ctx: Context, private val channel: MethodChannel) 
                     call.argument<String>("jsc")?.let { jsc = it }
                     val r = YoutubeDLRequest(call.argument<String>("url")!!)
                     base(r, call.argument<String>("proxy"), call.argument<String>("url")!!, call.argument<Boolean>("alt") == true)
+                    // Poori playlist / mix: sirf naam aur link (halki request)
+                    val list = call.argument<Int>("list") ?: 0
+                    if (list > 0) {
+                        r.addOption("--yes-playlist")
+                        r.addOption("--flat-playlist")
+                        r.addOption("--playlist-end", list.toString())
+                    }
                     r.addOption("-J")
                     val resp = exec(r)
                     main.post { result.success(resp.out) }

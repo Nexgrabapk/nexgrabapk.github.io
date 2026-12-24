@@ -90,11 +90,14 @@ class DesktopYtDlp {
         } catch (_) {}
       }();
 
+  /// yt-dlp ka likha hua. Windows par wo purani codepage mein bhi likh deta tha: ek ’ par poora jawab "FormatException" ban jata tha
+  static const text = Utf8Decoder(allowMalformed: true);
+
   /// Console window na khule (DETACHED) aur poora output mile
   static Future<(String, String)> _run(List<String> args) async {
     final p = await Process.start(await _exe, args, mode: ProcessStartMode.detachedWithStdio);
-    final out = p.stdout.transform(utf8.decoder).join();
-    final err = p.stderr.transform(utf8.decoder).join();
+    final out = p.stdout.transform(text).join();
+    final err = p.stderr.transform(text).join();
     return (await out, await err);
   }
 
@@ -102,6 +105,7 @@ class DesktopYtDlp {
         // YouTube: sab settings EK --extractor-args mein (doosra pehle ko mita deta hai).
         // dl: 10MB tukre ek saath (asli % progress, YouTube throttle/403 nahi)
         if (alt) ...['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari'],
+        '--encoding', 'utf-8',
         '--no-playlist',
         '--no-warnings',
         '--no-check-certificates',
@@ -115,9 +119,9 @@ class DesktopYtDlp {
         '--add-header', 'Accept-Language:en-US,en;q=0.9',
       ];
 
-  static Future<String> info(String url, {String? proxy, bool alt = false, String? referer}) async {
+  static Future<String> info(String url, {String? proxy, bool alt = false, String? referer, int list = 0}) async {
     await binDir();
-    final (out, err) = await _run([..._base(proxy, alt: alt), if (referer != null) ...['--referer', referer], '-J', url]);
+    final (out, err) = await _run([..._base(proxy, alt: alt), if (referer != null) ...['--referer', referer], if (list > 0) ...['--yes-playlist', '--flat-playlist', '--playlist-end', '$list'], '-J', url]);
     final s = out.trim();
     if (s.startsWith('{')) return s;
     final e = err.split('\n').where((l) => l.contains('ERROR')).join(' ').replaceAll('ERROR: ', '').trim();
@@ -129,10 +133,13 @@ class DesktopYtDlp {
 
   /// Download; file ka path wapas. onLine: yt-dlp ki har progress line.
   static Future<String> download(String id, String url, String q,
-      {String? proxy, int conns = 8, bool alt = false, String? referer, void Function(double p, String line)? onLine}) async {
+      {String? proxy, int conns = 8, bool alt = false, String? referer, String? info, void Function(double p, String line)? onLine}) async {
     await binDir();
     final dir = Directory('${(await getTemporaryDirectory()).path}\\nexgrab\\$id');
     await dir.create(recursive: true);
+    // Grab ki maloomat mili ho to site se dobara nahi poochte (YouTube bar bar poochne par "bot" keh kar rokta hai)
+    final inf = File('${dir.path}\\info.json');
+    if (info != null) await inf.writeAsString(info);
     final args = [
       ..._base(proxy, alt: alt, dl: true),
       if (referer != null) ...['--referer', referer],
@@ -154,18 +161,18 @@ class DesktopYtDlp {
         '-S', 'vcodec:h264,res,acodec:aac',
         '--merge-output-format', 'mp4',
       ],
-      url,
+      if (info != null) ...['--load-info-json', inf.path] else url,
     ];
     final p = await Process.start(await _exe, args, mode: ProcessStartMode.detachedWithStdio);
     _procs[id] = p;
     final errBuf = StringBuffer();
     final pct = RegExp(r'\[download\]\s+([\d.]+)%');
-    final outDone = p.stdout.transform(utf8.decoder).transform(const LineSplitter()).forEach((l) {
+    final outDone = p.stdout.transform(text).transform(const LineSplitter()).forEach((l) {
       final m = pct.firstMatch(l);
       if (m != null) onLine?.call((double.tryParse(m.group(1)!) ?? 0) / 100, l);
       if (l.contains('[Merger]') || l.contains('[ExtractAudio]')) onLine?.call(1, 'convert');
     });
-    final errDone = p.stderr.transform(utf8.decoder).forEach(errBuf.write);
+    final errDone = p.stderr.transform(text).forEach(errBuf.write);
     await Future.wait([outDone, errDone]);
     final killed = !_procs.containsKey(id);
     _procs.remove(id);
@@ -173,7 +180,7 @@ class DesktopYtDlp {
     final files = dir
         .listSync(recursive: true)
         .whereType<File>()
-        .where((f) => !f.path.contains('.part') && !f.path.endsWith('.ytdl') && f.lengthSync() > 0)
+        .where((f) => !f.path.contains('.part') && !f.path.endsWith('.ytdl') && !f.path.endsWith('.json') && f.lengthSync() > 0)
         .toList()
       ..sort((a, b) => b.lengthSync().compareTo(a.lengthSync()));
     if (files.isEmpty) {
