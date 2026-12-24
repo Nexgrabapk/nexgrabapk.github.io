@@ -124,6 +124,9 @@ class DesktopYtDlp {
     throw Exception(e.isEmpty ? (err.trim().isEmpty ? 'Video nahi mili' : err.trim()) : e);
   }
 
+  /// id -> KB/s (0 = koi had nahi)
+  static final limits = <String, int>{};
+
   /// Download; file ka path wapas. onLine: yt-dlp ki har progress line.
   static Future<String> download(String id, String url, String q,
       {String? proxy, int conns = 8, bool alt = false, String? referer, void Function(double p, String line)? onLine}) async {
@@ -138,7 +141,9 @@ class DesktopYtDlp {
       '--no-mtime',
       '--newline',
       '--continue',
-      '--concurrent-fragments', '${conns.clamp(1, 16)}',
+      // Speed limiter: had har connection par lagti hai, is liye had ho to ek hi connection
+      if ((limits[id] ?? 0) > 0) ...['--limit-rate', '${limits[id]}K'],
+      '--concurrent-fragments', (limits[id] ?? 0) > 0 ? '1' : '${conns.clamp(1, 16)}',
       if (q == 'audio') ...['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '192K']
       else ...[
         '-f',

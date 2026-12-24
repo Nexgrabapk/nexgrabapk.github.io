@@ -13,6 +13,7 @@ import '../services/settings.dart';
 import '../theme.dart';
 import '../widgets/nx_thumb.dart';
 import 'pc_shell.dart';
+import 'pc_win_host.dart';
 
 /// IDM jaisi windows (sirf PC): download se pehle (naam / jagah), chalte hue (connections), mukammal (Open / Folder).
 class PcDialogs {
@@ -60,33 +61,83 @@ class PcDialogs {
 
   /// PC par har download yahan se: pehle IDM jaisa sawal (agar on ho), phir progress window.
   static Future<DownloadItem?> request(VideoInfo info, Quality q) async {
-    final ctx = _ctx;
-    if (!Platform.isWindows || !askBefore || ctx == null) {
+    if (!Platform.isWindows || !askBefore) {
       final it = Downloads.I.start(info, q);
-      _afterStart(it);
+      unawaited(_afterStart(it));
       return it;
     }
-    await PcShell.I.showMain();
-    if (!ctx.mounted) return null;
-    final r = await showDialog<_Ask>(
-      context: ctx,
-      barrierDismissible: false,
-      builder: (_) => _AskDialog(info: info, q: q),
-    );
+    AskAnswer? r;
+    Object? win;
+    if (PcWinHost.I.canOpen) (r, win) = await PcWinHost.I.ask(info, q);
+    if (win == null) {
+      // Alag window nahi ban saki: purana tareeqa, badi window ke andar
+      final ctx = _ctx;
+      if (ctx == null) return null;
+      await PcShell.I.showMain();
+      if (!ctx.mounted) return null;
+      r = await showDialog<AskAnswer>(
+        context: ctx,
+        barrierDismissible: false,
+        builder: (_) => _AskDialog(info: info, q: q),
+      );
+    }
     if (r == null) return null;
     final it = Downloads.I.start(info, q, dir: r.dir, name: r.name, later: r.later);
-    if (!r.later) _afterStart(it);
+    if (r.limitOn) Downloads.I.setLimit(it, true, r.limitKb);
+    if (r.later) {
+      PcWinHost.I.close(win);
+    } else {
+      unawaited(_afterStart(it, win));
+    }
     return it;
   }
 
-  static void _afterStart(DownloadItem it) {
-    if (Platform.isWindows && showProgressBox) showProgress(it);
+  static Future<void> _afterStart(DownloadItem it, [Object? win]) async {
+    if (!Platform.isWindows) return;
+    if (!showProgressBox) return PcWinHost.I.close(win);
+    await showProgress(it, win);
+  }
+
+  /// Seedhi file: asli naam + size server se (IDM jaisa). Na mile to khaali
+  static Future<(String, String)> probe(String url) async {
+    try {
+      final r = await Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 10)))
+          .get<ResponseBody>(url,
+              options: Options(
+                responseType: ResponseType.stream,
+                headers: {...?Downloads.extraHeaders[url], 'Range': 'bytes=0-0'},
+                validateStatus: (s) => s != null && s < 400,
+              ));
+      // 200 = server poori file bhejne laga: rok do, warna window ke peeche poori file utarti rehti
+      unawaited(r.data!.stream.listen(null, onError: (_) {}).cancel());
+      final cr = r.headers.value('content-range') ?? '';
+      final total = int.tryParse(cr.split('/').last.trim()) ?? int.tryParse(r.headers.value('content-length') ?? '') ?? 0;
+      final cd = r.headers.value('content-disposition') ?? '';
+      final m = RegExp(r"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)").firstMatch(cd) ?? RegExp(r'filename\s*=\s*"?([^";]+)"?').firstMatch(cd);
+      var n = m?.group(1)?.trim() ?? '';
+      try {
+        n = Uri.decodeComponent(n);
+      } catch (_) {}
+      return (n, total > 1 ? _sizeLabel(total) : '');
+    } catch (_) {
+      return ('', '');
+    }
+  }
+
+  static String guessName(VideoInfo info, Quality q) {
+    final t = info.title.replaceAll(RegExp(r'[\\/:*?"<>|\n\r\t]'), ' ').trim();
+    if (info.direct || RegExp(r'\.[A-Za-z0-9]{2,5}$').hasMatch(t)) return t;
+    final id = q.id.toLowerCase();
+    return '$t${id.contains('audio') || id.contains('mp3') ? '.mp3' : '.mp4'}';
   }
 
   static final Map<String, Route> _progress = {};
 
   /// Chalte download ki window (IDM "Download status")
-  static void showProgress(DownloadItem it) {
+  static Future<void> showProgress(DownloadItem it, [Object? win]) async {
+    if (Platform.isWindows && await PcWinHost.I.progress(it, win)) return;
+    if (PcWinHost.I.count >= PcWinHost.maxWindows) return; // bahut windows khuli hain: list mein dekhein
+    if (Platform.isWindows) await PcShell.I.showMain();
     final nav = navKey.currentState, ctx = _ctx;
     if (nav == null || ctx == null) return;
     final old = _progress[it.id];
@@ -101,7 +152,8 @@ class PcDialogs {
     final nav = navKey.currentState;
     final r = _progress.remove(it.id);
     if (nav != null && r != null && r.isActive) nav.removeRoute(r);
-    if (!Platform.isWindows || !showDoneBox) return;
+    if (!Platform.isWindows) return;
+    if (await PcWinHost.I.done(it, showDoneBox) || !showDoneBox || PcWinHost.I.count >= PcWinHost.maxWindows) return;
     await PcShell.I.showMain();
     final ctx = _ctx;
     if (ctx == null || !ctx.mounted) return;
@@ -173,12 +225,6 @@ class PcDialogs {
   }
 }
 
-class _Ask {
-  final String name, dir;
-  final bool later;
-  _Ask(this.name, this.dir, this.later);
-}
-
 String _sizeLabel(int b) => b > 0 ? '${fmtBytes(b)}  (${_comma(b)} bytes)' : '';
 String _comma(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
@@ -202,7 +248,7 @@ class _AskDialogState extends State<_AskDialog> {
   @override
   void initState() {
     super.initState();
-    _name.text = _guessName();
+    _name.text = PcDialogs.guessName(widget.info, widget.q);
     _cat = PcDialogs.category(_name.text);
     _size = widget.q.size ?? '';
     PcDialogs.dirFor(_cat).then((d) {
@@ -211,44 +257,16 @@ class _AskDialogState extends State<_AskDialog> {
     if (widget.info.direct) _probe();
   }
 
-  String _guessName() {
-    final t = widget.info.title.replaceAll(RegExp(r'[\\/:*?"<>|\n\r\t]'), ' ').trim();
-    if (widget.info.direct || RegExp(r'\.[A-Za-z0-9]{2,5}$').hasMatch(t)) return t;
-    final id = widget.q.id.toLowerCase();
-    return '$t${id.contains('audio') || id.contains('mp3') ? '.mp3' : '.mp4'}';
-  }
-
-  /// Seedhi file: size + asli naam server se (IDM jaisa)
   Future<void> _probe() async {
-    try {
-      final url = widget.info.url;
-      final r = await Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 10)))
-          .get<ResponseBody>(url,
-              options: Options(
-                responseType: ResponseType.stream,
-                headers: {...?Downloads.extraHeaders[url], 'Range': 'bytes=0-0'},
-                validateStatus: (s) => s != null && s < 400,
-              ));
-      try {
-        await r.data?.stream.drain<void>();
-      } catch (_) {}
-      final cr = r.headers.value('content-range') ?? '';
-      final total = int.tryParse(cr.split('/').last.trim()) ?? int.tryParse(r.headers.value('content-length') ?? '') ?? 0;
-      final cd = r.headers.value('content-disposition') ?? '';
-      final m = RegExp(r"filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)").firstMatch(cd) ?? RegExp(r'filename\s*=\s*"?([^";]+)"?').firstMatch(cd);
-      if (!mounted) return;
-      setState(() {
-        if (total > 1) _size = _sizeLabel(total);
-        if (m != null && !_nameTouched) {
-          var n = m.group(1)!.trim();
-          try {
-            n = Uri.decodeComponent(n);
-          } catch (_) {}
-          _name.text = n;
-          _setCat(PcDialogs.category(n));
-        }
-      });
-    } catch (_) {}
+    final (name, size) = await PcDialogs.probe(widget.info.url);
+    if (!mounted) return;
+    setState(() {
+      if (size.isNotEmpty) _size = size;
+      if (name.isNotEmpty && !_nameTouched) {
+        _name.text = name;
+        _setCat(PcDialogs.category(name));
+      }
+    });
   }
 
   Future<void> _setCat(String c) async {
@@ -266,7 +284,7 @@ class _AskDialogState extends State<_AskDialog> {
     final name = _name.text.trim();
     final dir = _dir.text.trim();
     if (_remember && dir.isNotEmpty) Settings.prefs.setString('pc_dir_$_cat', dir);
-    Navigator.pop(context, _Ask(name, dir, later));
+    Navigator.pop(context, AskAnswer(name, dir, later));
   }
 
   @override

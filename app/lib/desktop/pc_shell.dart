@@ -79,7 +79,11 @@ class PcShell with WindowListener, TrayListener {
       goTab.value = 0;
       showMain();
     };
-    PcBridge.onDownload = (_) => _onNewDownload();
+    // Har download ki apni alag window khulti hai; wo band ho (Settings) to purani chhoti bar
+    PcBridge.onDownload = (_) {
+      if (!PcDialogs.showProgressBox) _onNewDownload();
+    };
+    Timer.periodic(const Duration(seconds: 1), (_) => Downloads.I.balance());
     // IDM jaisa: mukammal hone par "Download complete" window
     Downloads.onDone = (it) => PcDialogs.onDone(it);
 

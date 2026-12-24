@@ -35,6 +35,10 @@ class Settings {
   static int get connections => (_p.getInt('connections') ?? 4).clamp(1, 8);
   static Future<void> setConnections(int v) => _p.setInt('connections', v);
 
+  /// PC: kai files ek saath hon to speed sab mein barabar
+  static bool get balancer => _p.getBool('balancer') ?? true;
+  static Future<void> setBalancer(bool v) => _p.setBool('balancer', v);
+
   /// Direct downloads bhi Tor se
   static bool get torDownloads => _p.getBool('torDownloads') ?? false;
   static Future<void> setTorDownloads(bool v) => _p.setBool('torDownloads', v);

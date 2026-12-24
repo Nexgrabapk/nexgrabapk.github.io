@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'desktop/pc_shell.dart';
+import 'desktop/pc_win_app.dart';
 import 'screens/browser_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
@@ -20,6 +21,9 @@ import 'theme.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // PC ki chhoti alag window (IDM jaisi): main app ne kholi hai
+  final win = Platform.isWindows ? Platform.environment['NXWIN'] : null;
+  if (win != null && win.isNotEmpty) return runPcWindow(win);
   await Settings.init();
   if (Platform.isWindows && !await PcShell.I.init(args)) {
     exit(0); // NexGrab pehle se chal rahi thi - usi ki window khul gayi

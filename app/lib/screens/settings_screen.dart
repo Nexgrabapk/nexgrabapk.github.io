@@ -269,6 +269,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
+                title: const Text('Speed balancer'),
+                subtitle: const Text('Kai files ek saath hon to speed sab mein barabar'),
+                value: Settings.balancer,
+                onChanged: (v) async {
+                  await Settings.setBalancer(v);
+                  setState(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
                 title: const Text('"Download complete" window'),
                 subtitle: const Text('Open / Open with / Open folder'),
                 value: PcDialogs.showDoneBox,

@@ -12,12 +12,14 @@ import 'api.dart';
 import 'bg.dart';
 import 'big_file.dart';
 import 'leftovers.dart';
+import 'limiter.dart';
 import 'local_extract.dart';
 import 'seg_fetch.dart';
 import 'seg_plan.dart';
 import 'settings.dart';
 import 'tor.dart';
 import 'ytdlp.dart';
+import 'ytdlp_desktop.dart';
 
 enum DlStatus { queued, preparing, downloading, done, failed, cancelled }
 
@@ -88,6 +90,12 @@ class DownloadItem {
     return ms < 3000 ? speed : (_avg.last.$2 - _avg.first.$2) * 1000 ~/ ms;
   }
 
+  /// Speed limiter (PC): user ki had KB/s mein
+  bool limitOn = false;
+  int limitKb = 500;
+  final throttle = Throttle();
+  Future<void> _gate(int n) => throttle.take(n, stop: () => token?.isCancelled ?? false);
+
   bool single = false; // server kai connections kaat deta hai: ek hi se lo
   bool recheck = false; // pichli dafa storage ka masla tha: aaya hua data jaanch lo
   /// Net tootne par khud dobara koshish (max 3, Tor par 6)
@@ -136,6 +144,8 @@ class DownloadItem {
         'paused': paused,
         if (viaTor) 'viaTor': true,
         if (revived > 0) 'revived': revived,
+        if (limitOn) 'limitOn': true,
+        if (limitKb != 500) 'limitKb': limitKb,
         if (status != DlStatus.done && headers.isNotEmpty) 'headers': headers,
       };
 
@@ -170,6 +180,9 @@ class DownloadItem {
       ..held = j['held'] == true
       ..viaTor = j['viaTor'] == true
       ..revived = revived
+      ..limitOn = j['limitOn'] == true
+      ..limitKb = ((j['limitKb'] ?? 500) as num).toInt()
+      ..throttle.user = j['limitOn'] == true ? ((j['limitKb'] ?? 500) as num).toInt() * 1024 : 0
       ..headers = {for (final e in ((j['headers'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'}
       ..paused = j['paused'] == true || (cut && !auto && j['held'] != true);
   }
@@ -456,7 +469,47 @@ class Downloads extends ChangeNotifier {
       platform: old.platform,
       qualities: const [],
     );
-    start(info, Quality(qid, old.quality));
+    final it = start(info, Quality(qid, old.quality));
+    if (old.limitOn) setLimit(it, true, old.limitKb);
+  }
+
+  /// Is file ki had: foran asar (yt-dlp wali ko wahin se dobara chalana parta hai)
+  void setLimit(DownloadItem it, bool on, int kb) {
+    kb = kb.clamp(20, 1 << 20);
+    final same = it.limitOn == on && (it.limitKb == kb || !on);
+    it.limitOn = on;
+    it.limitKb = kb;
+    it.throttle.user = on ? kb * 1024 : 0;
+    _save();
+    _changed();
+    if (!same && it.isYtdlp && it.running && it.stage != 'convert') {
+      pause(it);
+      Future.delayed(const Duration(seconds: 2), () {
+        if (it.paused) resume(it);
+      });
+    }
+  }
+
+  final _bal = Balancer();
+  final _balGot = <String, int>{};
+
+  /// PC: har second sab chalti files ki raftaar barabar karo
+  void balance() {
+    final run = items.where((e) => e.status == DlStatus.downloading).toList();
+    if (!Settings.balancer) {
+      for (final e in run) {
+        e.throttle.fair = 0;
+      }
+      return;
+    }
+    final now = {for (final e in run) e.id: max(0, e.received - (_balGot[e.id] ?? e.received))};
+    _balGot
+      ..clear()
+      ..addAll({for (final e in run) e.id: e.received});
+    final lim = _bal.tick(now, fixed: {for (final e in run) if (e.limitOn || e.isYtdlp) e.id});
+    for (final e in run) {
+      e.throttle.fair = lim[e.id] ?? 0;
+    }
   }
 
   String _qualityIdFromLabel(String label) {
@@ -572,7 +625,7 @@ class Downloads extends ChangeNotifier {
           _changed();
           try {
             final (path, size) = await streamInto(dio, url, (h) => item.path = nameFor(h),
-                headers: hdr, token: item.token, idle: idle!, first: first, onData: (got, total) {
+                headers: hdr, token: item.token, idle: idle!, first: first, gate: item._gate, onData: (got, total) {
               item.received = got;
               item.total = total;
               _changed(force: false);
@@ -869,6 +922,7 @@ class Downloads extends ChangeNotifier {
       item.pct = 0;
       item.parts = viaTor ? 4 : 8; // yt-dlp --concurrent-fragments
       _changed();
+      if (Platform.isWindows) DesktopYtDlp.limits[item.id] = item.limitOn ? item.limitKb : 0;
       final temp = await YtDlp.download(item.id, target, q, referer: YtDlp.referers[item.url] ?? (direct ? item.url : null),
           proxy: viaTor ? (item.tries == 0 ? Tor.I.proxyUrl : Tor.I.proxyFor('${item.id}-${item.tries}')) : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
         last = DateTime.now();
@@ -1150,7 +1204,7 @@ class Downloads extends ChangeNotifier {
         first = null; // sirf pehli request par
         try {
           await fetchInto(dio, real, data.path, sg, from, to,
-              first: use, headers: rh, token: all, idle: idle ?? const Duration(seconds: 60), onData: () {
+              first: use, gate: item._gate, headers: rh, token: all, idle: idle ?? const Duration(seconds: 60), onData: () {
             saver.tick();
             final now = fed = DateTime.now();
             item.why = '';

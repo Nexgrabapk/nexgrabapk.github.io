@@ -56,7 +56,8 @@ int connectionsFor(String url, int want, {bool shared = false}) {
 /// poora hone se pehle kuch bhi ho to 32 MB tak phenk diya jata tha.)
 Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int to,
     {Map<String, String> headers = const {}, CancelToken? token, Duration idle = const Duration(seconds: 60), void Function()? onData,
-    Duration every = const Duration(milliseconds: 800), Response<ResponseBody>? first}) async {
+    Duration every = const Duration(milliseconds: 800), Response<ResponseBody>? first,
+    Future<void> Function(int n)? gate}) async {
   final need = to - from + 1;
   // Hissa chalte chalte kaata ja sakta hai (doosra connection aage ka hissa le le): naye aakhir par ruk jao
   int last() => min(to, sg.end);
@@ -109,6 +110,7 @@ Future<void> fetchInto(Dio dio, String url, String file, Seg sg, int from, int t
         onData?.call();
       }
       if (sg.next + buf.length > last() && (len != need || last() < to)) break;
+      await gate?.call(b.length); // speed limiter
     }
   } finally {
     await flush(); // connection toota ho to bhi jo aa chuka wo rakho
@@ -177,6 +179,7 @@ Future<(String, int)> streamInto(Dio dio, String url, String Function(Headers h)
     Response<ResponseBody>? first,
     int tries = 4,
     Duration pause = const Duration(seconds: 2),
+    Future<void> Function(int n)? gate,
     void Function(int got, int total)? onData}) async {
   var r = first;
   var got = 0, total = 0, bad = 0;
@@ -220,6 +223,7 @@ Future<(String, int)> streamInto(Dio dio, String url, String Function(Headers h)
           if (token?.isCancelled ?? false) throw token!.cancelError!;
           buf.add(b);
           if (buf.length >= 1 << 20 || DateTime.now().difference(at).inMilliseconds >= 500) await flush();
+          await gate?.call(b.length);
         }
       } finally {
         await flush();
