@@ -244,6 +244,42 @@ object NexEngine {
                         val c = try { android.webkit.CookieManager.getInstance().getCookie(call.argument<String>("url")) ?: "" } catch (_: Throwable) { "" }
                         result.success(c); return@setMethodCallHandler
                     }
+                    // RAR / 7z: list aur nikalna, alag thread par
+                    "arcList", "arcExtract" -> {
+                        val p = call.argument<String>("path")!!
+                        val main = android.os.Handler(android.os.Looper.getMainLooper())
+                        Thread {
+                            try {
+                                val r: Any = if (call.method == "arcList") Archives.list(p) else {
+                                    Archives.extract(p, call.argument<String>("name")!!, call.argument<String>("out")!!); true
+                                }
+                                main.post { result.success(r) }
+                            } catch (e: Throwable) {
+                                main.post { result.error("arc", e.message ?: "$e", null) }
+                            }
+                        }.start()
+                        return@setMethodCallHandler
+                    }
+                    "screen" -> {
+                        val am = app.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                        val s = android.media.AudioManager.STREAM_MUSIC
+                        val w = host?.get()?.window?.attributes?.screenBrightness ?: -1f
+                        val b = if (w >= 0) w.toDouble() else android.provider.Settings.System.getInt(app.contentResolver, "screen_brightness", 128) / 255.0
+                        result.success(mapOf("vol" to am.getStreamVolume(s).toDouble() / am.getStreamMaxVolume(s), "bright" to b.coerceIn(0.0, 1.0)))
+                        return@setMethodCallHandler
+                    }
+                    "setVol" -> {
+                        val am = app.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                        val s = android.media.AudioManager.STREAM_MUSIC
+                        am.setStreamVolume(s, Math.round(call.argument<Double>("v")!! * am.getStreamMaxVolume(s)).toInt(), 0)
+                    }
+                    "setBright" -> host?.get()?.let { a ->
+                        a.window.attributes = a.window.attributes.also {
+                            val v = call.argument<Double>("v")!!.toFloat()
+                            it.screenBrightness = if (v < 0) -1f else v.coerceIn(0.01f, 1f)
+                        }
+                    }
+                    "arcStop" -> Archives.stop = true
                     // Gallery / WhatsApp ko nayi file batao
                     "scan" -> {
                         val path = call.argument<String>("path")

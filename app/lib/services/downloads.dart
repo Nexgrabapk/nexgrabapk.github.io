@@ -359,6 +359,14 @@ class Downloads extends ChangeNotifier {
     return map[t];
   }
 
+  /// Archive ke andar wale naam se mehfooz naam (extension rahe)
+  static String safeName(String n) {
+    final x = RegExp(r'\.[A-Za-z0-9]{1,5}$').firstMatch(n)?.group(0) ?? '';
+    return '${_clean(n.substring(0, n.length - x.length))}$x';
+  }
+
+  static String uniquePath(String dir, String name) => _uniquePath(dir, name);
+
   static String _uniquePath(String dir, String name) {
     final dot = name.lastIndexOf('.');
     final base = dot > 0 ? name.substring(0, dot) : name;
@@ -614,7 +622,7 @@ class Downloads extends ChangeNotifier {
       }
       item.status = DlStatus.done;
       if (item.total == 0) item.total = item.received;
-      Bg.scan(item.path);
+      await Bg.gallery(item.path);
       onDone?.call(item);
       if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
     } on DioException catch (e) {
@@ -903,7 +911,7 @@ class Downloads extends ChangeNotifier {
       item.total = item.received = await File(dest).length();
       item.pct = null;
       item.status = DlStatus.done;
-      Bg.scan(dest);
+      await Bg.gallery(dest);
       onDone?.call(item);
       if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
     } catch (e) {

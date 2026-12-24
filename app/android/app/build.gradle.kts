@@ -89,6 +89,8 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     // IDM jaisi speed: ek file kai connections se
     implementation("io.github.junkfood02.youtubedl-android:aria2c:0.18.1")
+    // RAR / RAR5 / 7z ke andar ki files
+    implementation("me.zhanghai.android.libarchive:library:1.1.6")
     // Codec: kisi bhi video ko phone ke hardware encoder se H.264 + AAC MP4 mein badalna
     implementation("androidx.media3:media3-transformer:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")

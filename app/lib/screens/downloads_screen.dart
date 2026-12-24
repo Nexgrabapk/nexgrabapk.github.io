@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dart:io';
 
-import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../desktop/pc_dialogs.dart';
@@ -9,6 +8,7 @@ import '../services/downloads.dart';
 import '../services/settings.dart';
 import '../services/ytdlp.dart';
 import '../theme.dart';
+import 'open_file.dart';
 import '../widgets_leftover.dart';
 import '../widgets/nx_thumb.dart';
 
@@ -273,14 +273,7 @@ class _Tile extends StatelessWidget {
           IconButton(
             tooltip: 'Kholo',
             icon: Icon(Icons.play_arrow_rounded, color: NX.green),
-            onPressed: () async {
-              if (Platform.isWindows) return PcDialogs.open(item.path);
-              final r = await OpenFilex.open(item.path);
-              if (r.type != ResultType.done && context.mounted) {
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text('File nahi khul saki: ${r.message}')));
-              }
-            },
+            onPressed: () => openFile(context, item.path, item.title),
           )
         else
           IconButton(
@@ -293,8 +286,10 @@ class _Tile extends StatelessWidget {
           color: NX.card2,
           onSelected: (v) {
             if (v == 'remove') askRemove(context, [item]);
+            if (v == 'other') openOutside(context, item.path);
           },
           itemBuilder: (_) => [
+            if (item.status == DlStatus.done) const PopupMenuItem(value: 'other', child: Text('Doosri app mein kholo')),
             const PopupMenuItem(value: 'remove', child: Text('Hatao...')),
           ],
         ),
