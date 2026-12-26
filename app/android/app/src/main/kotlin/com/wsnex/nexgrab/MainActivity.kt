@@ -87,6 +87,7 @@ class MainActivity : FlutterActivity() {
         NexEngine.host = java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
         readIntent(intent)
+        Places.shareTarget(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {

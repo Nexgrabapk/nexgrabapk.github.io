@@ -172,6 +172,15 @@ class Bg {
     await scan(path);
   }
 
+  /// Files app mein folder kholo: folder / app (folder khud chunna hoga) / khaali
+  static Future<String> openFolder(String dir) async {
+    try {
+      return await _ch.invokeMethod<String>('openFolder', {'path': dir}) ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Nayi file Gallery / WhatsApp mein dikhe.
   static Future<void> scan(String path) async {
     if (!Platform.isAndroid || path.isEmpty) return;

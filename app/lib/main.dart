@@ -8,8 +8,11 @@ import 'desktop/pc_win_app.dart';
 import 'screens/browser_screen.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/open_file.dart';
 import 'screens/settings_screen.dart';
 import 'config.dart';
+import 'services/archive_files.dart';
+import 'services/batch.dart';
 import 'services/bg.dart';
 import 'desktop/pc_dialogs.dart';
 import 'services/tor.dart';
@@ -143,6 +146,20 @@ class _ShellState extends State<Shell> {
         _pcTab();
         _pcGrab();
       });
+    }
+    // Phone: APK / PDF / ZIP waghera utar gayi to wahin se Install / Kholo (video-gaane Downloads mein, jaisa pehle)
+    if (Platform.isAndroid) {
+      Downloads.onDone = (it) {
+        if (!mounted || !Bg.front || it.path.isEmpty || isMedia(it.path) || Batch.started.contains(it.id)) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            persist: false,
+            duration: const Duration(seconds: 8),
+            content: Text('${it.title} aa gayi', maxLines: 1, overflow: TextOverflow.ellipsis),
+            action: SnackBarAction(label: openLabel(it.path), onPressed: () => openFile(context, it.path, it.title)),
+          ));
+      };
     }
     _share.setMethodCallHandler((call) async {
       if (call.method == 'shared' && call.arguments is String) _openShared(call.arguments as String);

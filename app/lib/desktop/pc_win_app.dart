@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 import '../services/downloads.dart';
 import '../theme.dart';
 import 'pc_dialogs.dart';
+import 'win_open.dart';
 
 /// Chhoti alag window (IDM jaisi): poochhna -> chalta download -> mukammal. Sara kaam main NexGrab karti hai,
 /// ye sirf dikhati hai aur button dabne ki khabar deti hai. Main app band ho to ye bhi band.
@@ -473,10 +474,16 @@ class _WinAppState extends State<_WinApp> {
     ]);
   }
 
+  String _openErr = '';
+  late final String _app = WinOpen.appFor('${st['path']}');
+
   Widget _doneView() {
+    final path = '${st['path']}';
+    // Isi window se kholo: saamne yehi hai, to nayi window bhi saamne aati hai (peeche nahi chhupti)
     Future<void> act(String c) async {
+      final err = switch (c) { 'open' => WinOpen.open(path), 'openWith' => WinOpen.openWith(path), 'folder' => WinOpen.reveal(path), _ => null };
+      if (err != null) return setState(() => _openErr = err);
       if (_never) send('never');
-      if (c.isNotEmpty) send(c);
       await Future.delayed(const Duration(milliseconds: 150));
       exit(0);
     }
@@ -495,6 +502,9 @@ class _WinAppState extends State<_WinApp> {
       const SizedBox(height: 6),
       Text('File yahan save hui', style: TextStyle(color: NX.muted, fontSize: 12)),
       Text('${st['path']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+      const SizedBox(height: 4),
+      Text(_openErr.isNotEmpty ? _openErr : (_app.isEmpty ? 'Is type ki koi app nahi lagi: Open dabayein aur app chunein' : 'Khulegi: $_app'),
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: _openErr.isNotEmpty ? NX.red : NX.cyan)),
       const Spacer(),
       Row(children: [
         SizedBox(width: 30, height: 30, child: Checkbox(value: _never, onChanged: (v) => setState(() => _never = v ?? false))),

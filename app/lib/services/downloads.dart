@@ -28,6 +28,9 @@ class _NoSpace implements Exception {
   const _NoSpace();
 }
 
+/// Windows Explorer "/" wala path nahi samajhta: Documents khol deta hai
+String fixPath(String p, {bool? win}) => (win ?? Platform.isWindows) ? p.replaceAll('/', r'\') : p;
+
 class DownloadItem {
   final String id;
   final String url;
@@ -170,7 +173,7 @@ class DownloadItem {
       status: st,
       received: j['received'] ?? 0,
       total: j['total'] ?? 0,
-      path: j['path'] ?? '',
+      path: fixPath(j['path'] ?? ''),
       error: j['error'] ?? '',
       createdAt: j['createdAt'] ?? 0,
     )
@@ -380,14 +383,15 @@ class Downloads extends ChangeNotifier {
 
   static String uniquePath(String dir, String name) => _uniquePath(dir, name);
 
-  static String _uniquePath(String dir, String name) {
+  static String _uniquePath(String dir0, String name) {
+    final dir = fixPath(dir0), sep = Platform.pathSeparator;
     final dot = name.lastIndexOf('.');
     final base = dot > 0 ? name.substring(0, dot) : name;
     final ext = dot > 0 ? name.substring(dot) : '';
-    var p = '$dir/$base$ext';
+    var p = '$dir$sep$base$ext';
     var i = 1;
     while (File(p).existsSync()) {
-      p = '$dir/$base ($i)$ext';
+      p = '$dir$sep$base ($i)$ext';
       i++;
     }
     return p;

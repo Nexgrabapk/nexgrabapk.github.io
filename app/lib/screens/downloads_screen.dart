@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:share_plus/share_plus.dart';
 
 import '../desktop/pc_dialogs.dart';
+import '../config.dart';
 import '../services/downloads.dart';
 import '../services/settings.dart';
 import '../services/ytdlp.dart';
@@ -271,8 +272,8 @@ class _Tile extends StatelessWidget {
           ),
         if (item.status == DlStatus.done)
           IconButton(
-            tooltip: 'Kholo',
-            icon: Icon(Icons.play_arrow_rounded, color: NX.green),
+            tooltip: openLabel(item.path),
+            icon: Icon(openIcon(item.path), color: NX.green),
             onPressed: () => openFile(context, item.path, item.title),
           )
         else
@@ -287,8 +288,10 @@ class _Tile extends StatelessWidget {
           onSelected: (v) {
             if (v == 'remove') askRemove(context, [item]);
             if (v == 'other') openOutside(context, item.path);
+            if (v == 'place') openPlace(context, item.path);
           },
           itemBuilder: (_) => [
+            if (item.status == DlStatus.done && Platform.isAndroid) const PopupMenuItem(value: 'place', child: Text('File ki jagah kholo (folder)')),
             if (item.status == DlStatus.done) const PopupMenuItem(value: 'other', child: Text('Doosri app mein kholo')),
             const PopupMenuItem(value: 'remove', child: Text('Hatao...')),
           ],
@@ -298,6 +301,9 @@ class _Tile extends StatelessWidget {
   }
 }
 
+/// File ke sath jane wali likhai: naam + NexGrab ki website
+String shareText(String title) => '$title\n\nNexGrab se download ki: ${AppConfig.website}';
+
 /// Downloaded file ko WhatsApp / Telegram / kisi bhi app par share karo.
 Future<void> shareItem(BuildContext context, DownloadItem item) async {
   if (item.path.isEmpty || !File(item.path).existsSync()) {
@@ -306,7 +312,7 @@ Future<void> shareItem(BuildContext context, DownloadItem item) async {
     return;
   }
   try {
-    await Share.shareXFiles([XFile(item.path)], text: item.title);
+    await Share.shareXFiles([XFile(item.path)], text: shareText(item.title));
   } catch (e) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Share nahi ho saka: $e')));

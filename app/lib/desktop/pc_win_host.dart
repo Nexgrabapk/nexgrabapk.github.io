@@ -211,12 +211,6 @@ class _Win {
         if (d != null) dl.setLimit(d, m['on'] == true, (m['kb'] as num).toInt());
       case 'balancer':
         Settings.setBalancer(m['on'] == true).then((_) => PcWinHost.I._changed());
-      case 'open':
-        if (d != null) PcDialogs.open(d.path);
-      case 'openWith':
-        if (d != null) PcDialogs.openWith(d.path);
-      case 'folder':
-        if (d != null) PcDialogs.openFolder(d.path);
       case 'never':
         PcDialogs.setShowDoneBox(false);
     }

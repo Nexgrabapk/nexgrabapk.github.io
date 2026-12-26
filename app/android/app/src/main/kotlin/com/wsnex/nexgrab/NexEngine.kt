@@ -112,6 +112,9 @@ object NexEngine {
                     "free" -> {
                         result.success(android.os.StatFs(call.argument<String>("path")!!).availableBytes); return@setMethodCallHandler
                     }
+                    "openFolder" -> {
+                        result.success(Places.open(host?.get() ?: app, call.argument<String>("path")!!)); return@setMethodCallHandler
+                    }
                     // Pichli install ki files: Android nayi install ko nahi dikhata, user folder ki ijazat de to dikhti hain
                     "oldList" -> {
                         val a = host?.get()

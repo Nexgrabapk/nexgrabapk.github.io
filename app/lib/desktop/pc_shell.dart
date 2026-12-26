@@ -4,7 +4,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
-import 'package:open_filex/open_filex.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
@@ -320,7 +319,7 @@ class _MiniBarState extends State<MiniBar> {
             IconButton(
               tooltip: 'Kholo',
               visualDensity: VisualDensity.compact,
-              onPressed: () => OpenFilex.open(d.path),
+              onPressed: () => PcDialogs.open(d.path),
               icon: Icon(Icons.play_circle_rounded, color: NX.green),
             )
           else if (d.active)
