@@ -1,0 +1,46 @@
+name: PC test (windows)
+on:
+  push:
+    branches: [pctest]
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Project
+        run: |
+          flutter create --platforms=windows --org com.wsnex --project-name nexgrab .
+          sed -i 's/L"nexgrab"/L"NexGrab"/' windows/runner/main.cpp
+          sed -i 's/this->Show();/\/\/ shown by window_manager/' windows/runner/flutter_window.cpp
+          flutter pub get
+      - name: Code check
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib bgtest
+          flutter test test/open_test.dart test/playlist_test.dart
+      - run: flutter build windows --release -t bgtest/pc_main.dart
+      - name: Chalao
+        shell: pwsh
+        run: ./bgtest/pc.ps1
+      - name: Tasveer
+        if: always()
+        run: |
+          pip install -q pillow
+          python - <<'P'
+          from PIL import Image
+          import base64, io, os
+          for n in ('ask', 'teen', 'limit', 'done'):
+              f = os.path.join(os.environ['RUNNER_TEMP'], n + '.png')
+              if not os.path.exists(f): continue
+              m = Image.open(f).convert('RGB'); m.thumbnail((1100, 1100)); b = io.BytesIO(); m.save(b, 'JPEG', quality=80)
+              t = base64.b64encode(b.getvalue()).decode()
+              for k in range(0, len(t), 4000): print(f'IMG{n}:' + t[k:k+4000])
+          P
