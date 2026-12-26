@@ -29,6 +29,15 @@ object NexEngine {
     @Volatile var shareChannel: MethodChannel? = null
     @Volatile var visible = false // app ki screen saamne hai
     @Volatile var sharedText: String? = null
+    @Volatile private var dartReady = false
+
+    /** Share se aaya link: Dart pehle se chal raha ho to foran do, warna wo shuru hote hi khud maang lega */
+    fun giveShared() {
+        val t = sharedText ?: return
+        if (!dartReady) return
+        sharedText = null
+        shareChannel?.invokeMethod("shared", t)
+    }
     @Volatile var host: java.lang.ref.WeakReference<MainActivity>? = null
 
     fun ensure(context: Context): FlutterEngine {
@@ -53,7 +62,7 @@ object NexEngine {
         shareChannel = MethodChannel(messenger, "nexgrab/share").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getShared" -> { result.success(sharedText); sharedText = null }
+                    "getShared" -> { dartReady = true; result.success(sharedText); sharedText = null }
                     else -> result.notImplemented()
                 }
             }
@@ -111,6 +120,9 @@ object NexEngine {
                     // Is folder wali storage mein khaali jagah (bytes)
                     "free" -> {
                         result.success(android.os.StatFs(call.argument<String>("path")!!).availableBytes); return@setMethodCallHandler
+                    }
+                    "openFolder" -> {
+                        result.success(Places.open(host?.get() ?: app, call.argument<String>("path")!!)); return@setMethodCallHandler
                     }
                     // Pichli install ki files: Android nayi install ko nahi dikhata, user folder ki ijazat de to dikhti hain
                     "oldList" -> {

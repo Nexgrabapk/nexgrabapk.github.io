@@ -86,21 +86,21 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         NexEngine.host = java.lang.ref.WeakReference(this)
         super.onCreate(savedInstanceState)
-        readIntent(intent)
+        // Screen dobara bani (phone ne band ki thi): purana share dobara na chale
+        if (savedInstanceState == null) readIntent(intent)
+        NexEngine.giveShared()
+        Places.shareTarget(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readIntent(intent)
-        val text = NexEngine.sharedText
-        if (text != null) {
-            NexEngine.shareChannel?.invokeMethod("shared", text)
-            NexEngine.sharedText = null
-        }
+        setIntent(intent)
+        NexEngine.giveShared()
     }
 
     private fun readIntent(i: Intent?) {
-        if (i == null) return
+        if (i == null || (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         if (i.action == Intent.ACTION_SEND && (i.type ?: "").startsWith("text/")) {
             NexEngine.sharedText = i.getStringExtra(Intent.EXTRA_TEXT)
         }

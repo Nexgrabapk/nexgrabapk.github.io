@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/nx_thumb.dart';
 import 'pc_shell.dart';
 import 'pc_win_host.dart';
+import 'win_open.dart';
 
 /// IDM jaisi windows (sirf PC): download se pehle (naam / jagah), chalte hue (connections), mukammal (Open / Folder).
 class PcDialogs {
@@ -162,20 +163,15 @@ class PcDialogs {
     unawaited(showDialog(context: ctx, builder: (_) => _DoneDialog(item: it)));
   }
 
-  // ---- Windows: file kholo (cmd window ke baghair - explorer/rundll32 GUI programs hain)
-  static void _run(String exe, List<String> args, [void Function()? orElse]) {
-    Process.start(exe, args).then((_) {}, onError: (_) => orElse?.call());
+  // ---- Windows: file / folder kholo
+  static void _say(String? err) {
+    final c = _ctx;
+    if (err != null && c != null && c.mounted) ScaffoldMessenger.maybeOf(c)?.showSnackBar(SnackBar(content: Text(err)));
   }
 
-  static void open(String p) => _run('explorer.exe', [p]);
-  static void openWith(String p) => _run('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', p], () => open(p));
-  static void openFolder(String p) {
-    if (File(p).existsSync()) {
-      _run('explorer.exe', ['/select,', p], () => open(File(p).parent.path));
-    } else {
-      open(Directory(p).existsSync() ? p : File(p).parent.path);
-    }
-  }
+  static void open(String p) => _say(WinOpen.open(p));
+  static void openWith(String p) => _say(WinOpen.openWith(p));
+  static void openFolder(String p) => _say(WinOpen.reveal(p));
 
   /// Extension: Downloads\NexGrab-Extension mein khula folder (net ki zaroorat nahi) + lagane ka tareeqa
   static Future<void> extension(BuildContext context) async {
@@ -186,7 +182,7 @@ class PcDialogs {
     } catch (e) {
       err = '$e';
     }
-    if (path != null) openFolder(path);
+    if (path != null) open(path);
     if (!context.mounted) return;
     await showDialog(
       context: context,
