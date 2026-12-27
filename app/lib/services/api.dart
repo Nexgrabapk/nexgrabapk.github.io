@@ -243,7 +243,7 @@ class Api {
         // Pehle dekho link seedhi file to nahi (zip, apk...): browser sirf web page ke liye
         final f = await _probeFile(url);
         if (f != null) return f;
-        final pw = await PageWeb.info(url).timeout(const Duration(seconds: 45), onTimeout: () => null);
+        final pw = await PageWeb.turn(() => PageWeb.info(url).timeout(const Duration(seconds: 45), onTimeout: () => null));
         if (pw != null) return pw;
       } catch (_) {}
     }

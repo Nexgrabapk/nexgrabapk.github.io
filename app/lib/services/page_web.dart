@@ -39,6 +39,15 @@ class PageWeb {
     return (ok.where(hls).toList(), ok.where((u) => !hls(u)).toList());
   }
 
+  static Future<void> _line = Future.value();
+
+  /// Chhupa browser bhaari hai: list ke kai links ho to bhi ek waqt mein ek
+  static Future<VideoInfo?> turn(Future<VideoInfo?> Function() f) {
+    final r = _line.then((_) => f());
+    _line = r.then((_) {}, onError: (_) {});
+    return r;
+  }
+
   static Future<VideoInfo?> info(String url) async {
     if (!Platform.isAndroid) return null;
     final c = WebViewController()

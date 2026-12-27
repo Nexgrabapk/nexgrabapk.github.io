@@ -88,6 +88,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: '${Settings.maxParallel}',
                 onChanged: (v) {
                   Settings.setMaxParallel(v.round());
+                  Downloads.I.refill();
                   setState(() {});
                 },
               ),
@@ -114,6 +115,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   setState(() {});
                 },
               ),
+              if (Platform.isAndroid)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Speed balancer'),
+                  subtitle: const Text('Kai files ek saath hon to speed sab mein barabar'),
+                  value: Settings.balancer,
+                  onChanged: (v) async {
+                    await Settings.setBalancer(v);
+                    setState(() {});
+                  },
+                ),
               const LeftoverBar(),
               FutureBuilder<(String, List<String>)>(
                 future: _phone,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -149,6 +150,7 @@ class _ShellState extends State<Shell> {
     }
     // Phone: APK / PDF / ZIP waghera utar gayi to wahin se Install / Kholo (video-gaane Downloads mein, jaisa pehle)
     if (Platform.isAndroid) {
+      Timer.periodic(const Duration(seconds: 1), (_) => Downloads.I.balance());
       Downloads.onDone = (it) {
         if (!mounted || !Bg.front || it.path.isEmpty || isMedia(it.path) || Batch.started.contains(it.id)) return;
         ScaffoldMessenger.of(context)

@@ -383,14 +383,14 @@ class Downloads extends ChangeNotifier {
 
   static String uniquePath(String dir, String name) => _uniquePath(dir, name);
 
-  static String _uniquePath(String dir0, String name) {
+  static String _uniquePath(String dir0, String name, {Set<String> taken = const {}}) {
     final dir = fixPath(dir0), sep = Platform.pathSeparator;
     final dot = name.lastIndexOf('.');
     final base = dot > 0 ? name.substring(0, dot) : name;
     final ext = dot > 0 ? name.substring(dot) : '';
     var p = '$dir$sep$base$ext';
     var i = 1;
-    while (File(p).existsSync()) {
+    while (taken.contains(p) || File(p).existsSync()) {
       p = '$dir$sep$base ($i)$ext';
       i++;
     }
@@ -400,9 +400,14 @@ class Downloads extends ChangeNotifier {
   /// Download khatam (PC: "Download complete" window)
   static void Function(DownloadItem item)? onDone;
 
+  static int _id = 0;
+
+  /// Hamesha alag: ek hi lamhe mein do shuru hon to pehle dono ka number ek ho jata tha (naam aur hisse takrate thay)
+  static String newId() => '${_id = max(DateTime.now().microsecondsSinceEpoch, _id + 1)}';
+
   DownloadItem start(VideoInfo info, Quality q, {String dir = '', String name = '', bool later = false}) {
     final item = DownloadItem(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      id: newId(),
       url: info.url,
       title: info.title,
       thumbnail: info.thumbnail,
@@ -497,10 +502,11 @@ class Downloads extends ChangeNotifier {
   final _bal = Balancer();
   final _balGot = <String, int>{};
 
-  /// PC: har second sab chalti files ki raftaar barabar karo
+  /// Har second sab chalti files ki raftaar barabar karo. Phone par app peeche ho to nahi: wahan ghariyan sust chalti hain
   void balance() {
     final run = items.where((e) => e.status == DlStatus.downloading).toList();
-    if (!Settings.balancer) {
+    if (!Settings.balancer || (Platform.isAndroid && !Bg.front)) {
+      _balGot.clear();
       for (final e in run) {
         e.throttle.fair = 0;
       }
@@ -524,11 +530,22 @@ class Downloads extends ChangeNotifier {
     return m?.group(1) ?? 'best';
   }
 
-  /// Queue: ek waqt mein [Settings.maxParallel] downloads.
   /// Tor se jane wala download (band sites / .onion). Social sites kabhi Tor par nahi.
   bool _torItem(DownloadItem e) =>
       !Api.noTor(e.url) && (Tor.I.isOn || e.qid.startsWith('ytdlp-tor:') || Api.isOnion(e.url));
 
+  /// Settings mein ginti barhi: khari hui downloads foran
+  void refill() => _pump();
+
+  /// Links wali list chal rahi hai: aur downloads aane wale hain
+  static bool many = false;
+
+  /// yt-dlp ke connections: kai files ek saath hon to baant do, warna pehli wali saara net le leti hai
+  static int ytConns(int all, int files) => files < 2 ? all : max(min(4, all), all ~/ files);
+
+  final _names = <String, String>{}; // id -> chuna hua naam (file banne se pehle bhi)
+
+  /// Queue: ek waqt mein [Settings.maxParallel] downloads.
   void _pump() {
     final max = Settings.maxParallel;
     final now = DateTime.now();
@@ -610,7 +627,10 @@ class Downloads extends ChangeNotifier {
         final base = dot > 0 ? name.substring(0, dot) : name;
         final ext = dot > 0 ? name.substring(dot) : fallbackExt;
         name = '${_clean(base)}$ext';
-        return _uniquePath(dir.path, name);
+        // Usi waqt chalti doosri file ka bhi yehi naam ho sakta hai (list mein "video.mp4" kai dafa)
+        final p = _uniquePath(dir.path, name,
+            taken: {for (final o in items) if (!identical(o, item) && o.running && o.url != item.url) _names[o.id] ?? o.path});
+        return _names[item.id] = p;
       }
 
       var done = false;
@@ -928,7 +948,7 @@ class Downloads extends ChangeNotifier {
       _changed();
       if (Platform.isWindows) DesktopYtDlp.limits[item.id] = item.limitOn ? item.limitKb : 0;
       final temp = await YtDlp.download(item.id, target, q, referer: YtDlp.referers[item.url] ?? (direct ? item.url : null),
-          proxy: viaTor ? (item.tries == 0 ? Tor.I.proxyUrl : Tor.I.proxyFor('${item.id}-${item.tries}')) : null, h264: Settings.h264, conns: Settings.connections * 2, onProgress: (p, stage) {
+          proxy: viaTor ? (item.tries == 0 ? Tor.I.proxyUrl : Tor.I.proxyFor('${item.id}-${item.tries}')) : null, h264: Settings.h264, conns: ytConns(Settings.connections * 2, many ? Settings.maxParallel : min(Settings.maxParallel, activeCount)), onProgress: (p, stage) {
         last = DateTime.now();
         item.pct = p;
         item.stage = stage;
@@ -1074,7 +1094,7 @@ class Downloads extends ChangeNotifier {
       _whole[item.id] = first;
       return false; // chhoti file: seedha
     }
-    if (has && prevTotal == total) path = prevPath;
+    if (has && prevTotal == total) path = _names[item.id] = prevPath;
     if (items.any((o) => !identical(o, item) && o.running && o.path == path)) {
       dropBody(first);
       throw Exception('Yehi file pehle se download ho rahi hai');
@@ -1300,21 +1320,21 @@ class Downloads extends ChangeNotifier {
   }
 
   /// Is file ke saare adhoore hisse (part files + naqsha) saaf
-  Future<void> _clearParts(String path) async {
-    for (var i = 0; i < 128; i++) {
-      for (final x in ['.part$i', '.part$i.t']) {
+  Future<void> _clearParts(String path) => clearParts(path);
+
+  /// Is file ke adhoore tukre (.part0, .part0.t, .parts, .nxpart) hatao. Folder ek hi dafa dekho: pehle 256 naam ek ek kar ke
+  /// poochte thay aur phone ki storage par har nayi download isi mein kai second ruki rehti thi.
+  static Future<void> clearParts(String path) async {
+    final name = path.split(RegExp(r'[\\/]')).last;
+    final re = RegExp('^${RegExp.escape(name)}\\.(part\\d+(\\.t)?|parts|parts\\.tmp|nxpart)\$');
+    try {
+      final old = await File(path).parent.list(followLinks: false).where((e) => re.hasMatch(e.path.split(RegExp(r'[\\/]')).last)).toList();
+      for (final f in old) {
         try {
-          final f = File('$path$x');
-          if (await f.exists()) await f.delete();
+          await File(f.path).delete();
         } catch (_) {}
       }
-    }
-    for (final x in ['.parts', '.parts.tmp', '.nxpart']) {
-      try {
-        final m = File('$path$x');
-        if (await m.exists()) await m.delete();
-      } catch (_) {}
-    }
+    } catch (_) {}
   }
 
   Future<String> _readError(DioException e) async {

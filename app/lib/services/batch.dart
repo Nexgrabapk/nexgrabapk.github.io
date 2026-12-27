@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:archive/archive.dart';
@@ -19,7 +20,7 @@ class BatchRow {
   String get url => Batch.linksIn(text).firstOrNull ?? '';
 }
 
-/// Bahut se links ek saath: har row ek link. Ek ek kar ke details nikalti hain aur download line mein lag jata hai.
+/// Bahut se links ek saath: har row ek link. Kai ki details ek saath nikalti hain aur download line mein lag jata hai.
 class Batch extends ChangeNotifier {
   Batch._();
   static final I = Batch._();
@@ -101,71 +102,94 @@ class Batch extends ChangeNotifier {
     changed();
   }
 
-  /// [s] second ruko (Roko dabane par foran bas)
-  Future<void> _rest(int s) async {
-    for (var i = 0; i < s && !_stop; i++) {
-      await Future.delayed(const Duration(seconds: 1));
-    }
-  }
-
   void stop() {
     _stop = true;
     notifyListeners();
   }
 
+  // Test ke liye badle ja sakte hain
+  Future<VideoInfo> Function(String url) fetch = Api.fetchInfo;
+  String Function(VideoInfo i, Quality q) begin = (i, q) => Downloads.I.start(i, q).id;
+  int Function() busy = () => Downloads.I.items.where((d) => d.active && !d.held && started.contains(d.id)).length;
+
+  /// Settings mein jitne "ek saath" hain utne links ki details ek saath nikalti hain (pehle ek ek kar ke: doosri tayyar
+  /// hone tak pehli khatam ho jati thi). YouTube / Instagram waghera se ek waqt mein 2: zyada par wo "bot" keh kar rokte hain.
   Future<void> start() async {
     if (running) return;
     running = true;
     _stop = false;
+    Downloads.many = true;
     Bg.hold(true); // doosri app kholne par bhi list chalti rahe
     notifyListeners();
-    try {
-      final tried = <BatchRow>{};
-      var blocks = 0;
-      while (!_stop) {
-        final r = rows.where((r) => r.url.isNotEmpty && r.state != RowState.ok && !tried.contains(r)).firstOrNull;
-        if (r == null) break;
-        tried.add(r);
-        final url = r.url;
-        // YouTube: saare videos ek dam poochne par wo "bot" keh kar rok deta hai. Do hi aage rakho, baqi apni baari par
-        if (Api.platformOf(url) == 'YouTube') {
-          while (!_stop && Downloads.I.items.where((d) => d.active && !d.held && started.contains(d.id)).length > Settings.maxParallel) {
-            await _rest(2);
-          }
-          if (_stop) break;
-          if (r.url != url || !rows.contains(r)) continue;
+    final tried = <BatchRow>{}, now = <BatchRow, String>{}; // now: jin ki details abhi nikal rahi hain -> site
+    var blocks = 0;
+    var ytWait = DateTime.fromMillisecondsSinceEpoch(0);
+    bool todo(BatchRow r) => r.url.isNotEmpty && r.state != RowState.ok && !tried.contains(r);
+    bool can(BatchRow r) {
+      final site = Api.platformOf(r.url);
+      if (Api.noTor(r.url) && now.values.where((s) => s == site).length >= 2) return false;
+      if (site != 'YouTube') return true;
+      // YouTube: chalti downloads se bas ek aage (saare videos ek dam poochne par wo rok deta hai)
+      return DateTime.now().isAfter(ytWait) && busy() + now.values.where((s) => s == site).length <= Settings.maxParallel;
+    }
+
+    Future<void> one(BatchRow r) async {
+      final url = r.url, name = r.note;
+      bool gone() => r.url != url || !rows.contains(r); // is dauran badal diya / hata diya
+      r.state = RowState.busy;
+      notifyListeners();
+      try {
+        final info = await fetch(url);
+        if (gone()) return;
+        if (_stop) {
+          r.state = RowState.idle;
+          return;
         }
-        final name = r.note;
-        r.state = RowState.busy;
-        notifyListeners();
-        try {
-          final info = await Api.fetchInfo(url);
-          if (r.url != url || !rows.contains(r)) continue; // is dauran badal diya / hata diya
-          final q = pick(info.qualities, want);
-          started.add(Downloads.I.start(info, q).id);
-          blocks = 0;
-          r.state = RowState.ok;
-          r.note = '${info.title} • ${q.label}';
-        } catch (e) {
-          if (r.url != url || !rows.contains(r)) continue;
-          if (YtDlp.isBotBlock(e) && ++blocks <= 4) {
+        final q = pick(info.qualities, want);
+        started.add(begin(info, q));
+        if (Api.platformOf(url) == 'YouTube') blocks = 0;
+        r.state = RowState.ok;
+        r.note = '${info.title} • ${q.label}';
+      } catch (e) {
+        if (gone()) return;
+        if (YtDlp.isBotBlock(e)) {
+          // Do ek saath roki gayin to ek hi ginti
+          if (DateTime.now().isAfter(ytWait)) ytWait = DateTime.now().add(Duration(minutes: 3 * ++blocks));
+          if (blocks <= 4) {
             // Baqi videos zaya karne ki jagah: ruko, phir isi video se aage
             r.state = RowState.idle;
             r.note = 'YouTube ne roka: ${blocks * 3} minute baad khud dobara';
             tried.remove(r);
-            notifyListeners();
-            await _rest(blocks * 180);
-            if (r.note.startsWith('YouTube ne roka')) r.note = name;
-            continue;
+            Future.delayed(ytWait.difference(DateTime.now()), () {
+              if (r.note.startsWith('YouTube ne roka') && r.state == RowState.idle) r.note = name;
+            });
+            return;
           }
-          r.state = RowState.fail;
-          r.note = '$e'.replaceFirst('Exception: ', '').split('\n').first;
-          if (YtDlp.isBotBlock(e)) _stop = true; // kai dafa ruk kar bhi mana: aaj ke liye bas, list mehfooz hai
+          _stop = true; // kai dafa ruk kar bhi mana: aaj ke liye bas, list mehfooz hai
         }
-        changed();
+        r.state = RowState.fail;
+        r.note = '$e'.replaceFirst('Exception: ', '').split('\n').first;
+      }
+    }
+
+    try {
+      while (true) {
+        while (!_stop && now.length < Settings.maxParallel) {
+          final r = rows.where((r) => todo(r) && can(r)).firstOrNull;
+          if (r == null) break;
+          tried.add(r);
+          now[r] = Api.platformOf(r.url);
+          unawaited(one(r).whenComplete(() {
+            now.remove(r);
+            changed();
+          }));
+        }
+        if (now.isEmpty && (_stop || !rows.any(todo))) break;
+        await Future.delayed(const Duration(milliseconds: 200));
       }
     } finally {
       running = false;
+      Downloads.many = false;
       Bg.hold(false);
       changed();
     }

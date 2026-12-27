@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 
@@ -35,8 +37,8 @@ class Settings {
   static int get connections => (_p.getInt('connections') ?? 4).clamp(1, 8);
   static Future<void> setConnections(int v) => _p.setInt('connections', v);
 
-  /// PC: kai files ek saath hon to speed sab mein barabar
-  static bool get balancer => _p.getBool('balancer') ?? true;
+  /// Kai files ek saath hon to speed sab mein barabar. Phone par khud band: wahan speed pehle hi barabar bant'ti hai
+  static bool get balancer => _p.getBool('balancer') ?? !Platform.isAndroid;
   static Future<void> setBalancer(bool v) => _p.setBool('balancer', v);
 
   /// Direct downloads bhi Tor se
