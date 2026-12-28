@@ -146,6 +146,9 @@ def clean_error(e: Exception) -> str:
     msg = str(e)
     msg = re.sub(r"\x1b\[[0-9;]*m", "", msg).replace("ERROR: ", "")
     low = msg.lower()
+    # YouTube ki rok: yt-dlp ke is message mein bhi "cookies" likha hota hai, magar video private nahi hoti
+    if "not a bot" in low:
+        return "YouTube ne hamare server ko thori der ke liye rok diya hai. Video private nahi hai. NexGrab Android ya PC app se try karein."
     if "login" in low or "private" in low or "cookies" in low:
         return "Yeh video private / login wala hai. Server par cookies lagani hongi."
     if "onion" in low or "socks" in low:
