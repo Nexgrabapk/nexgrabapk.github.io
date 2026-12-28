@@ -150,7 +150,7 @@ def clean_error(e: Exception) -> str:
     if "not a bot" in low:
         return "YouTube ne hamare server ko thori der ke liye rok diya hai. Video private nahi hai. NexGrab Android ya PC app se try karein."
     if "login" in low or "private" in low or "cookies" in low:
-        return "Yeh video private / login wala hai. Server par cookies lagani hongi."
+        return "Ye site is video ke liye login maangti hai, ya video private hai. Website bina login ke chalti hai. NexGrab Android ya PC app se try karein."
     if "onion" in low or "socks" in low:
         return "Tor network se rabta nahi hua, thori der baad try karein."
     if "unsupported url" in low:
