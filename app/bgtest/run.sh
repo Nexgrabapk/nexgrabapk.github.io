@@ -6,7 +6,7 @@ adb shell dumpsys deviceidle whitelist +$P >/dev/null; adb shell cmd uimode nigh
 adb logcat -c; adb logcat -v time > $L &
 adb shell am start -n $P/com.wsnex.nexgrab.MainActivity >/dev/null
 n=0
-for i in $(seq 300); do
+for i in $(seq 400); do
   l=$(grep -oE 'NXC (SHOT|TAP) .*' $L | sed -n "$((n+1))p" | tr -d '\r')
   if [ -n "$l" ]; then n=$((n+1)); set -- $l
     if [ "$2" = TAP ]; then adb shell input tap $3 $4; else s=$3; adb exec-out screencap -p > /tmp/shot$s.png

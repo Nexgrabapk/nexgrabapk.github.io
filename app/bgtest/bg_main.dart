@@ -35,9 +35,9 @@ Future<void> main(List<String> args) async {
   await wait(9000);
   var k = 0;
   for (final v in ['wide', 'tall', 'ghuma']) {
-    final path = '/sdcard/Android/data/com.wsnex.nexgrabapp/files/$v.mp4';
+    final path = 'http://10.0.2.2:8099/$v.mp4';
     final nav = PcDialogs.navKey.currentState!;
-    unawaited(nav.push(MaterialPageRoute(builder: (_) => PlayerScreen(items: [PlayItem(path, v, file: path)]))));
+    unawaited(nav.push(MaterialPageRoute(builder: (_) => PlayerScreen(items: [PlayItem(path, v)]))));
     await wait(6000);
     log('$v naap ${PlayerScreen.last?.state.width}x${PlayerScreen.last?.state.height} noGl=${PlayerScreen.noGl}');
     Future<void> show() async {
@@ -46,14 +46,37 @@ Future<void> main(List<String> args) async {
       await wait(1500);
     }
 
-    if (!await tap((w) => w.runtimeType.toString() == 'MaterialFullscreenButton', 'full')) await show();
-    log('SHOT ${++k} $v chhota');
+    bool f(Widget w) => w.runtimeType.toString() == 'MaterialFullscreenButton';
+    bool turn(Widget w) => w is Icon && w.icon == Icons.screen_rotation_rounded;
+    if (v == 'wide') {
+      await show();
+      log('SHOT ${++k} $v chhota');
+      await wait(4500);
+    }
+    // Button nazar aa raha ho to dabao, warna pehle controls bulao
+    if (!await tap(f, 'full')) {
+      await show();
+      await tap(f, 'full');
+    }
     await wait(3000);
-    await show();
-    await tap((w) => w.runtimeType.toString() == 'MaterialFullscreenButton', 'full');
-    await wait(4000);
-    log('SHOT ${++k} $v full button ke baad');
-    await wait(4000);
+    log('naap ab ${PlayerScreen.last?.state.width}x${PlayerScreen.last?.state.height}');
+    if (!await tap((w) => false, 'x')) await show();
+    log('SHOT ${++k} $v full');
+    await wait(5000);
+    if (v == 'tall') {
+      await show();
+      await tap(turn, 'ghumao');
+      await wait(3000);
+      log('SHOT ${++k} $v ghumao ke baad');
+      await wait(3000);
+    }
+    if (v == 'wide') {
+      await show();
+      await tap(f, 'full se wapas');
+      await wait(3000);
+      log('SHOT ${++k} $v wapas');
+      await wait(3000);
+    }
     nav.popUntil((r) => r.isFirst);
     await wait(3000);
   }
