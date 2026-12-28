@@ -107,7 +107,7 @@ class DesktopYtDlp {
         if (!alt && RegExp(r'youtube\.com|youtu\.be').hasMatch(url)) ...['--extractor-args', 'youtube:player_client=visionos'],
         // YouTube: sab settings EK --extractor-args mein (doosra pehle ko mita deta hai).
         // dl: 10MB tukre ek saath (asli % progress, YouTube throttle/403 nahi)
-        if (alt) ...['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari'],
+        if (alt) ...['--extractor-args', 'youtube:player_client=tv_samsung'],
         '--encoding', 'utf-8',
         '--no-playlist',
         '--no-warnings',
