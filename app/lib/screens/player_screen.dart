@@ -127,6 +127,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
           error = '';
         });
       }))
+      // Agli video khari / leti ho, ya size der se pata chale: screen us ke mutabiq
+      ..add(p.stream.height.listen((h) {
+        if (full && side == null && (h ?? 0) > 0) _orient();
+      }))
       ..add(p.stream.position.listen((d) {
         if (error.isNotEmpty && d > Duration.zero && mounted) setState(() => error = '');
       }));
@@ -234,12 +238,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
     setState(() {});
   }
 
+  bool full = false;
+  bool? side; // user ne khud ghumaya: true = landscape
+
+  bool get _wide => side ?? (p.state.height ?? 0) <= (p.state.width ?? 0);
+
   Future<void> _full(bool on) async {
+    full = on;
+    side = null;
+    await _orient(); // pehle ghumao, status bar baad mein
     await SystemChrome.setEnabledSystemUIMode(on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
-    final tall = (p.state.height ?? 0) > (p.state.width ?? 0);
-    await SystemChrome.setPreferredOrientations(on
-        ? (tall ? [DeviceOrientation.portraitUp] : [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight])
-        : []);
+  }
+
+  Future<void> _orient() => SystemChrome.setPreferredOrientations(!full
+      ? []
+      : _wide
+          ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+          : [DeviceOrientation.portraitUp]);
+
+  /// Fullscreen mein khud ghumao: khari video bhi landscape, aur wapas
+  void _turn() {
+    side = !_wide;
+    _orient();
   }
 
   Widget _b(IconData i, VoidCallback f) => MaterialCustomButton(icon: Icon(i), iconSize: 22, onPressed: f);
@@ -267,6 +287,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14)),
             ),
           if (full) ...[
+            _b(Icons.aspect_ratio_rounded, _fit),
             _b(Icons.speed_rounded, _speed),
             _b(Icons.subtitles_rounded, _tracks),
             if (many) _b(Icons.playlist_play_rounded, _list),
@@ -275,7 +296,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         bottomButtonBar: [
           const MaterialPositionIndicator(),
           const Spacer(),
-          _b(fit == BoxFit.contain ? Icons.fit_screen_rounded : (fit == BoxFit.cover ? Icons.crop_rounded : Icons.aspect_ratio_rounded), _fit),
+          // Kinare par bas fullscreen: size wala button pehle saath tha aur bilkul isi jaisa lagta tha
+          if (full) _b(Icons.screen_rotation_rounded, _turn),
           const MaterialFullscreenButton(),
         ],
       );

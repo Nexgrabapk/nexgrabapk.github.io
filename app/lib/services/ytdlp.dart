@@ -182,7 +182,7 @@ class YtDlp {
     if (why.length > 110) why = '${why.substring(0, 110)}…';
     final tail = why.isEmpty ? '' : '\n($why)';
     if (l.contains('not a bot')) {
-      return 'YouTube ne thori der ke liye rok diya (ek hi net se bahut requests). 2-3 minute baad dobara Grab karein.$tail';
+      return 'YouTube ne thori der ke liye is net (IP) ko rok diya hai. Mobile data / hotspot se try karein, ya kuch der baad dobara. Baar baar dabane se rok lambi ho sakti hai.';
     }
     if (l.contains('[twitter]') && l.contains('no video could be found')) {
       return 'X ne is post ki video bina account nahi di. Aksar ye 18+ (sensitive) post hoti hai: X aisi media sirf '

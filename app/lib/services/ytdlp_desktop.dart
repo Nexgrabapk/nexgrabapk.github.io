@@ -101,7 +101,10 @@ class DesktopYtDlp {
     return (await out, await err);
   }
 
-  static List<String> _base(String? proxy, {bool alt = false, bool dl = false}) => [
+  static List<String> _base(String? proxy, {bool alt = false, bool dl = false, String url = ''}) => [
+        // Pehli koshish Android wali: YouTube se ek hi tareeqe se poocho. Pehle ek click par 2 + 3 tareeqe chalte thay aur
+        // YouTube "bot" keh kar rok deta tha
+        if (!alt && RegExp(r'youtube\.com|youtu\.be').hasMatch(url)) ...['--extractor-args', 'youtube:player_client=visionos'],
         // YouTube: sab settings EK --extractor-args mein (doosra pehle ko mita deta hai).
         // dl: 10MB tukre ek saath (asli % progress, YouTube throttle/403 nahi)
         if (alt) ...['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari'],
@@ -121,7 +124,7 @@ class DesktopYtDlp {
 
   static Future<String> info(String url, {String? proxy, bool alt = false, String? referer, int list = 0}) async {
     await binDir();
-    final (out, err) = await _run([..._base(proxy, alt: alt), if (referer != null) ...['--referer', referer], if (list > 0) ...['--yes-playlist', '--flat-playlist', '--playlist-end', '$list'], '-J', url]);
+    final (out, err) = await _run([..._base(proxy, alt: alt, url: url), if (referer != null) ...['--referer', referer], if (list > 0) ...['--yes-playlist', '--flat-playlist', '--playlist-end', '$list'], '-J', url]);
     final s = out.trim();
     if (s.startsWith('{')) return s;
     final e = err.split('\n').where((l) => l.contains('ERROR')).join(' ').replaceAll('ERROR: ', '').trim();
@@ -141,7 +144,7 @@ class DesktopYtDlp {
     final inf = File('${dir.path}\\info.json');
     if (info != null) await inf.writeAsString(info);
     final args = [
-      ..._base(proxy, alt: alt, dl: true),
+      ..._base(proxy, alt: alt, dl: true, url: url),
       if (referer != null) ...['--referer', referer],
       '-o', '${dir.path}\\%(title).80B.%(ext)s',
       '--restrict-filenames',
