@@ -6,6 +6,7 @@ import 'dart:io';
 
 import '../config.dart';
 import 'api.dart';
+import 'captures.dart';
 import 'downloads.dart';
 import 'ytdlp.dart';
 import 'ytdlp_desktop.dart';
@@ -17,6 +18,7 @@ class PcBridge {
   static const port = 47811;
   static HttpServer? _srv;
   static final Map<String, VideoInfo> _infos = {};
+  static final Map<String, DownloadItem?> _caps = {}; // token -> download (null = user abhi naam / folder chun raha hai)
 
   /// App ki window dikhao (tray se / doosri dafa app kholne par)
   static void Function()? onShow;
@@ -168,6 +170,51 @@ class PcBridge {
             'platform': info.platform,
             'qualities': [for (final q in info.qualities) {'id': q.id, 'label': q.label, 'size': q.size ?? ''}],
           });
+        // YouTube, IDM jaisa: Chrome mein chalti video ka data (extension: yt-page.js)
+        case '/cap/start':
+          final vid = '${j['vid']}', h = (j['h'] as num?)?.toInt() ?? 720;
+          if (!RegExp(r'^[\w-]{11}$').hasMatch(vid)) return send(400, {'error': 'Video sahi nahi'});
+          final n = (j['size'] as num?)?.toInt() ?? 0;
+          final q = Quality('cap:$h', h == 0 ? 'MP3 Audio' : '${h}p', n > 0 ? '${(n / 1048576).toStringAsFixed(1)} MB' : null);
+          final ci = VideoInfo(
+              url: 'https://www.youtube.com/watch?v=$vid', title: '${j['title'] ?? 'YouTube video'}', thumbnail: 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
+              uploader: '', duration: '', platform: 'YouTube', qualities: [q]);
+          final token = Downloads.newId();
+          _caps[token] = null;
+          unawaited(PcDialogs.request(ci, q).then((it) {
+            if (it == null) {
+              _caps.remove(token);
+              return;
+            }
+            _caps[token] = it;
+            onDownload?.call(it);
+          }));
+          return send(200, {'token': token});
+        case '/cap/poll':
+          final token = '${j['token']}';
+          if (!_caps.containsKey(token)) return send(200, {'state': 'no'});
+          final it = _caps[token];
+          if (it == null) return send(200, {'state': 'ask'});
+          if (Capture.all.containsKey(it.id)) {
+            _caps.remove(token);
+            return send(200, {'state': 'go', 'url': Downloads.capUrl(it)});
+          }
+          if (!it.active) _caps.remove(token);
+          return send(200, {'state': it.active ? 'wait' : 'no'});
+        case '/cap/hello':
+          final c = Capture.all['${j['id']}'];
+          if (c == null || c.stop || c.hello) return send(200, {'ok': false});
+          c.hello = true;
+          c.last = DateTime.now();
+          return send(200, {'ok': true});
+        case '/cap/data':
+          final c = Capture.all['${j['id']}'];
+          if (c != null && !c.stop) await c.data('${j['k']}', '${j['d']}', j['reset'] == true);
+          return send(200, {'stop': c == null || c.stop});
+        case '/cap/stat':
+          final c = Capture.all['${j['id']}'];
+          c?.stat((j['p'] as num?)?.toDouble() ?? 0, end: j['end'] == true, err: '${j['err'] ?? ''}');
+          return send(200, {'stop': c == null || c.stop});
         case '/download':
           final info = _infos[(j['token'] ?? '').toString()];
           if (info == null) return send(404, {'error': 'Dobara try karein'});

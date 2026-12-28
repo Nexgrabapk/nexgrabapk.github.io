@@ -14,6 +14,8 @@ class ExtensionExport {
     'manifest.json',
     'background.js',
     'content.js',
+    'yt-page.js',
+    'yt-cap.js',
     'content.css',
     'popup.html',
     'popup.css',

@@ -58,6 +58,26 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (await appUp()) { await call('/grab', { url: msg.url, list: !!msg.list }); return reply({ ok: true }); }
         chrome.tabs.create({ url: SITE + encodeURIComponent(msg.url) }); return reply({ ok: true, site: true });
       }
+      // YouTube, IDM jaisa: Chrome mein chalti video ka data (yt-page.js) -> PC app
+      if (msg.type === 'capStart') return reply({ ok: true, ...(await call('/cap/start', msg.v)) });
+      if (msg.type === 'capPoll') {
+        const j = await call('/cap/poll', { token: msg.token });
+        if (j.state === 'go') await chrome.windows.create({ url: j.url, type: 'popup', width: 420, height: 320, focused: false });
+        return reply({ ok: true, state: j.state });
+      }
+      if (msg.type === 'capHello') {
+        const j = await call('/cap/hello', { id: msg.id });
+        if (j.ok) {
+          await chrome.storage.session.set({ ['cap' + sender.tab.id]: msg.id });
+          chrome.tabs.update(sender.tab.id, { muted: true }).catch(() => {});
+          const w = await chrome.windows.get(sender.tab.windowId);
+          if (w.type === 'normal') chrome.windows.create({ tabId: sender.tab.id, type: 'popup', width: 420, height: 320, focused: false }).catch(() => {});
+        }
+        return reply({ ok: !!j.ok });
+      }
+      if (msg.type === 'capData') return reply({ ok: true, ...(await call('/cap/data', { id: msg.id, k: msg.k, reset: msg.reset, d: msg.d })) });
+      if (msg.type === 'capStat') return reply({ ok: true, ...(await call('/cap/stat', { id: msg.id, p: msg.p, end: msg.end, err: msg.err })) });
+      if (msg.type === 'capClose') { reply({ ok: true }); chrome.tabs.remove(sender.tab.id).catch(() => {}); return; }
       if (msg.type === 'site') { chrome.tabs.create({ url: SITE + encodeURIComponent(msg.url) }); return reply({ ok: true }); }
     } catch (e) {
       const off = /Failed to fetch|NetworkError/i.test(String(e));
@@ -189,4 +209,10 @@ chrome.webRequest.onHeadersReceived.addListener((det) => {
   } catch (e) {}
 }, { urls: ['http://*/*', 'https://*/*'], types: ['xmlhttprequest', 'media', 'other'] }, ['responseHeaders']);
 chrome.tabs.onUpdated.addListener((id, ch) => { if (ch.url) MEDIA.delete(id); });
-chrome.tabs.onRemoved.addListener((id) => MEDIA.delete(id));
+chrome.tabs.onRemoved.addListener(async (id) => {
+  MEDIA.delete(id);
+  const k = 'cap' + id, c = (await chrome.storage.session.get(k))[k];
+  if (!c) return;
+  chrome.storage.session.remove(k);
+  call('/cap/stat', { id: c, p: 0, err: 'YouTube wali chhoti window band kar di gayi' }).catch(() => {}); // mukammal ho chuki ho to app ise nahi ginti
+});

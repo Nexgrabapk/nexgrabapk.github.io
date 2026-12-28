@@ -51,6 +51,47 @@
     body.appendChild(b);
   }
 
+  // YouTube, IDM jaisa: Chrome mein chalti video ka data. YouTube se alag se kuch nahi poochte, is liye "not a bot" ki rok nahi lagti
+  const onYT = location.hostname === 'www.youtube.com' && window.top === window;
+  const size = (n) => !n ? '' : n > 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(1) + ' MB';
+  function ytOpts() {
+    return new Promise((res) => {
+      const t = setTimeout(() => { removeEventListener('message', on); res(null); }, 1500);
+      const on = (e) => { if (e.source === window && e.data && e.data.__nx === 1 && e.data.t === 'opts') { clearTimeout(t); removeEventListener('message', on); res(e.data); } };
+      addEventListener('message', on);
+      postMessage({ __nxq: 1 }, location.origin);
+    });
+  }
+  async function capPanel(body, note) {
+    const o = onYT ? await ytOpts() : null;
+    if (!o || !o.ok || o.live || o.drm || !o.q.length) return false;
+    body.innerHTML = '';
+    const t = S('div', 'nxg-title'); t.textContent = o.title; body.appendChild(t);
+    for (const q of [...o.q.filter((q) => q.h >= 144), { h: 0, size: o.audio }]) {
+      const b = S('button', 'nxg-q'); b.innerHTML = '<span></span><i></i>';
+      b.firstChild.textContent = q.h ? q.h + 'p' : 'MP3 Audio'; b.lastChild.textContent = size(q.size);
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        const s = await send({ type: 'capStart', v: { vid: o.id, title: o.title, h: q.h, size: q.size } });
+        const say = (x, bad) => { body.innerHTML = '<div class="nxg-msg"></div>'; body.firstChild.textContent = x; if (bad) body.firstChild.classList.add('nxg-err'); };
+        if (!s.ok) return say(s.off ? 'NexGrab PC app band hai. Start menu se kholein.' : (s.error || 'Download nahi hua'), true);
+        say('NexGrab ki window mein naam aur folder chunein...');
+        for (let i = 0; i < 900; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          const p = await send({ type: 'capPoll', token: s.token });
+          if (!p.ok || p.state === 'no') return closePanel();
+          if (p.state === 'go') { say('✓ Shuru ho gaya. Ek chhoti YouTube window khulegi, usay band na karein.'); setTimeout(closePanel, 4000); return; }
+          if (p.state === 'wait') say('Line mein hai, baari aane par shuru hogi. Ye page khula rakhein.');
+        }
+      };
+      body.appendChild(b);
+    }
+    if (note) { const n = S('div', 'nxg-title'); n.textContent = note; n.style.whiteSpace = 'normal'; body.appendChild(n); }
+    listBtn(body);
+    return true;
+  }
+  const BLOCK = /YouTube ne thori der/;
+
   btn.addEventListener('mouseenter', () => clearTimeout(hideT));
   btn.addEventListener('mouseleave', hideSoon);
   btn.addEventListener('click', async (e) => {
@@ -59,7 +100,16 @@
     const src = v && v.currentSrc && /^https?:/.test(v.currentSrc) ? v.currentSrc : '';
     const body = openPanel('<div class="nxg-msg">Resolutions dhoondh raha hai…</div>');
     listBtn(body);
+    if (onYT) {
+      // Is net par YouTube abhi app ko rok raha ho (pichle 12 ghante) to seedha Chrome wala tareeqa: 20 second zaya na hon
+      const st = await chrome.storage.local.get('ytBlock').catch(() => ({}));
+      if (Date.now() - (st.ytBlock || 0) < 43200000 && await capPanel(body)) return;
+    }
     const r = await send({ type: 'info', url: pageUrl(), src, title: (window.top === window ? document.title : '') });
+    if (!r.ok && onYT && BLOCK.test(r.error || '')) {
+      chrome.storage.local.set({ ytBlock: Date.now() }).catch(() => {});
+      if (await capPanel(body)) return;
+    }
     if (!r.ok) {
       body.innerHTML = r.off
         ? '<div class="nxg-msg">NexGrab PC app band hai.<br>Start menu se <b>NexGrab</b> kholein, phir dobara dabayein.</div>'

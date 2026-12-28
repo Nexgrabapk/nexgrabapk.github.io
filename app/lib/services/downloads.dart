@@ -16,6 +16,7 @@ import 'limiter.dart';
 import 'local_extract.dart';
 import 'seg_fetch.dart';
 import 'seg_plan.dart';
+import 'captures.dart';
 import 'settings.dart';
 import 'tor.dart';
 import 'ytdlp.dart';
@@ -105,6 +106,9 @@ class DownloadItem {
   int tries = 0;
   DateTime? retryAt;
   bool get isYtdlp => qid.startsWith('ytdlp');
+
+  /// Chrome mein chalti YouTube video ka data (cap:720, cap:0 = MP3)
+  bool get isCap => qid.startsWith('cap:');
 
   /// IDM jaisa: user ka chuna hua folder / file naam (khali = apne aap)
   String dir = '';
@@ -462,6 +466,7 @@ class Downloads extends ChangeNotifier {
   void retry(DownloadItem old) {
     // Adhoora data mojood hai: wahi entry wahin se (nayi entry zero se / doosre naam se shuru ho sakti thi)
     if (old.path.isNotEmpty && File('${old.path}.parts').existsSync()) return resume(old);
+    if (old.isCap) return resume(old); // Chrome wala: YouTube ka page dobara khulega
     // Phone wale links expire ho jate hain - retry par server se
     var qid = old.qid.startsWith(LocalExtract.directPrefix) || old.qid.isEmpty
         ? _qualityIdFromLabel(old.quality)
@@ -575,6 +580,7 @@ class Downloads extends ChangeNotifier {
     item.token = CancelToken();
     final qid = item.qid;
     if (item.isYtdlp) return _runYtdlp(item);
+    if (item.isCap) return _runCapture(item);
     try {
       var dir = await saveDir();
       if (item.dir.isNotEmpty) {
@@ -921,6 +927,93 @@ class Downloads extends ChangeNotifier {
   }
 
   /// Phone ke andar yt-dlp se download, phir Downloads/NexGrab mein asli naam ke saath.
+  /// Browser khole bina dobara (Resume / retry): app khud YouTube ka page kholti hai, extension us se data bhejti hai
+  static Future<void> Function(String url) openUrl = (u) async => Process.start('rundll32.exe', ['url.dll,FileProtocolHandler', u]);
+  static String capUrl(DownloadItem d) =>
+      '${d.url}#nxcap=${d.id}.${d.qid.substring(4)}';
+
+  Future<void> _runCapture(DownloadItem item) async {
+    final mp3 = item.qid == 'cap:0';
+    Capture? c;
+    Timer? dog;
+    try {
+      var dir = await saveDir();
+      if (item.dir.isNotEmpty) {
+        try {
+          dir = await Directory(item.dir).create(recursive: true);
+        } catch (_) {}
+      }
+      var base = item.fileName.isNotEmpty ? item.fileName : item.title;
+      final bd = base.lastIndexOf('.');
+      if (item.fileName.isNotEmpty && bd > 0 && base.length - bd <= 5) base = base.substring(0, bd);
+      final cap = c = Capture.open(item.id, fixPath('${dir.path}/nexgrab-${item.id}'));
+      item.status = DlStatus.downloading;
+      item.pct = 0;
+      item.received = 0;
+      item.why = 'Chrome se video aa rahi hai';
+      cap.onMove = () {
+        item.received = cap.got;
+        item.pct = cap.p;
+        _changed(force: false);
+      };
+      item.token?.whenCancel.then((_) => cap.fail(Exception('Ruka hua')));
+      _changed();
+      final t0 = DateTime.now();
+      var opened = false;
+      dog = Timer.periodic(const Duration(seconds: 1), (_) {
+        final s = DateTime.now().difference(t0).inSeconds;
+        if (!cap.hello && !opened && s >= 8) {
+          opened = true;
+          openUrl(capUrl(item)).ignore();
+        }
+        if (!cap.hello && s >= 60) {
+          cap.fail(Exception('Chrome se jawab nahi aaya. YouTube ki video khol kar NexGrab ka Download button dobara dabayein.'));
+        }
+        if (cap.hello && DateTime.now().difference(cap.last).inSeconds > 100) {
+          cap.fail(Exception('YouTube wali chhoti window se data aana band ho gaya. Dobara Download dabayein.'));
+        }
+        _changed(force: false);
+      });
+      await cap.done;
+      await cap.close();
+      item.stage = 'convert';
+      _changed();
+      final out = _uniquePath(dir.path, '${_clean(base)}${mp3 ? '.mp3' : '.mp4'}');
+      final a = cap.file('a').path;
+      final err = await DesktopYtDlp.ffmpeg(mp3
+          ? ['-i', a, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', out]
+          : [
+              '-i', cap.file('v').path, '-i', a, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', //
+              ...(await cap.webm('a') ? ['-c:a', 'aac', '-b:a', '192k'] : ['-c:a', 'copy']), '-movflags', '+faststart', out,
+            ]);
+      final f = File(out);
+      if (!await f.exists() || await f.length() < 1024) throw Exception('File nahi ban saki: ${err.split('\n').first}');
+      item.stage = '';
+      item.why = '';
+      item.pct = null;
+      item.path = out;
+      item.total = item.received = await f.length();
+      item.status = DlStatus.done;
+      onDone?.call(item);
+      if (item.thumbnail.isEmpty || item.thumbnail.startsWith('http')) await _localThumb(item);
+    } catch (e) {
+      item.pct = null;
+      item.stage = '';
+      item.why = '';
+      if (item.token?.isCancelled ?? false) {
+        item.status = DlStatus.cancelled;
+      } else {
+        item.status = DlStatus.failed;
+        item.error = '$e'.replaceFirst('Exception: ', '');
+      }
+    } finally {
+      dog?.cancel();
+      await c?.clean();
+    }
+    _pump();
+    await _save();
+  }
+
   Future<void> _runYtdlp(DownloadItem item) async {
     // ytdlpurl:<m3u8> = page se mila video stream, yt-dlp seedha usi ko utaare
     final direct = item.qid.startsWith('ytdlpurl:');

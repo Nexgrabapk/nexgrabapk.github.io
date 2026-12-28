@@ -93,6 +93,14 @@ class DesktopYtDlp {
   /// yt-dlp ka likha hua. Windows par wo purani codepage mein bhi likh deta tha: ek ’ par poora jawab "FormatException" ban jata tha
   static const text = Utf8Decoder(allowMalformed: true);
 
+  /// ffmpeg chupke se. Khaali = theek, warna us ka error
+  static Future<String> ffmpeg(List<String> args) async {
+    await binDir();
+    final p = await Process.start(_ff == null ? 'ffmpeg' : '$_ff\\ffmpeg.exe', ['-v', 'error', '-nostdin', '-y', ...args], mode: ProcessStartMode.detachedWithStdio);
+    unawaited(p.stdout.drain<void>());
+    return (await p.stderr.transform(text).join()).trim();
+  }
+
   /// Console window na khule (DETACHED) aur poora output mile
   static Future<(String, String)> _run(List<String> args) async {
     final p = await Process.start(await _exe, args, mode: ProcessStartMode.detachedWithStdio);
