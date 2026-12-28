@@ -39,7 +39,7 @@ Future<void> main(List<String> args) async {
     final nav = PcDialogs.navKey.currentState!;
     unawaited(nav.push(MaterialPageRoute(builder: (_) => PlayerScreen(items: [PlayItem(path, v)]))));
     await wait(6000);
-    log('$v naap ${PlayerScreen.last?.state.width}x${PlayerScreen.last?.state.height} noGl=${PlayerScreen.noGl}');
+    log('$v chal rahi=${PlayerScreen.last?.state.playing} at=${PlayerScreen.last?.state.position} naap ${PlayerScreen.last?.state.width}x${PlayerScreen.last?.state.height} noGl=${PlayerScreen.noGl}');
     Future<void> show() async {
       final s = WidgetsBinding.instance.platformDispatcher.views.first.physicalSize;
       log('TAP ${(s.width / 2).round()} ${(s.height * 0.35).round()} controls');
