@@ -586,7 +586,7 @@ class LocalExtract {
     if (vNo > 0) qs.add(Quality(YtDlp.supported ? 'ytdlp:audio' : 'audio', YtDlp.supported ? 'MP3 Audio' : 'MP3 (server)'));
     final user = data['user'] is Map ? (data['user']['name'] ?? '').toString() : '';
     var text = (data['text'] ?? '').toString().replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
-    if (text.length > 80) text = text.substring(0, 80);
+    if (text.length > 80) text = Api.whole(text.substring(0, 80));
     return VideoInfo(
       url: url,
       title: text.isEmpty ? 'X post $id' : text,

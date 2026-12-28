@@ -43,6 +43,10 @@ class VideoInfo {
 }
 
 class ApiException implements Exception {
+  /// Aadha kata hua emoji / kharab harf (screen par "�" dikhta tha) hatao
+  static String whole(String s) =>
+      s.replaceAll(RegExp(r'[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\uFFFD'), '');
+
   final String message;
   ApiException(this.message);
   @override

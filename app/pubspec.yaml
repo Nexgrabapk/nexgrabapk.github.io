@@ -2,7 +2,7 @@ name: nexgrab
 description: "NexGrab - Video Downloader by WSNex"
 publish_to: 'none'
 
-version: 2.2.6+90
+version: 2.2.7+91
 
 environment:
   sdk: '^3.9.0'

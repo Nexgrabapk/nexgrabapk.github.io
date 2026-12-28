@@ -18,7 +18,9 @@ import 'seg_fetch.dart';
 import 'seg_plan.dart';
 import 'captures.dart';
 import 'settings.dart';
+import 'tk_web.dart';
 import 'tor.dart';
+import 'x_post.dart';
 import 'ytdlp.dart';
 import 'ytdlp_desktop.dart';
 
@@ -341,8 +343,8 @@ class Downloads extends ChangeNotifier {
   }
 
   static String _clean(String s) {
-    var t = s.replaceAll(RegExp(r'[\\/:*?"<>|\n\r\t]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (t.length > 90) t = t.substring(0, 90).trim();
+    var t = Api.whole(s).replaceAll(RegExp(r'[\\/:*?"<>|\n\r\t]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (t.length > 90) t = Api.whole(t.substring(0, 90)).trim();
     return t.isEmpty ? 'NexGrab_${DateTime.now().millisecondsSinceEpoch}' : t;
   }
 
@@ -413,7 +415,7 @@ class Downloads extends ChangeNotifier {
     final item = DownloadItem(
       id: newId(),
       url: info.url,
-      title: info.title,
+      title: Api.whole(info.title).trim().isEmpty ? '${info.platform} video' : Api.whole(info.title).trim(),
       thumbnail: info.thumbnail,
       platform: info.platform,
       quality: q.label,
@@ -467,6 +469,12 @@ class Downloads extends ChangeNotifier {
     // Adhoora data mojood hai: wahi entry wahin se (nayi entry zero se / doosre naam se shuru ho sakti thi)
     if (old.path.isNotEmpty && File('${old.path}.parts').existsSync()) return resume(old);
     if (old.isCap) return resume(old); // Chrome wala: YouTube ka page dobara khulega
+    // X, Instagram, Telegram, TikTok: video isi app ne khud nikali thi. Naya link bhi wahin se lao;
+    // yt-dlp in par login maangta hai (X ki 18+ post waghera)
+    if (own(old.url) && (old.quality.endsWith('(phone)') || old.quality.endsWith('(original)'))) {
+      _fresh(old);
+      return;
+    }
     // Phone wale links expire ho jate hain - retry par server se
     var qid = old.qid.startsWith(LocalExtract.directPrefix) || old.qid.isEmpty
         ? _qualityIdFromLabel(old.quality)
@@ -485,6 +493,52 @@ class Downloads extends ChangeNotifier {
     );
     final it = start(info, Quality(qid, old.quality));
     if (old.limitOn) setLimit(it, true, old.limitKb);
+  }
+
+  static bool own(String u) => LocalExtract.isX(u) || LocalExtract.isInstagram(u) || LocalExtract.isTelegram(u) || TkWeb.isTikTok(u);
+
+  /// Post dobara parhne ka raasta (test mein badla ja sakta hai)
+  static Future<VideoInfo?> Function(String url) again = LocalExtract.tryInfo;
+
+  /// Naye links mein se wahi cheez: pehle bilkul wahi naam, warna usi number ki video / photo, warna pehli video
+  static Quality? sameOf(List<Quality> qs, String label) {
+    final d = qs.where((q) => q.id.startsWith(LocalExtract.directPrefix)).toList();
+    final kind = label.split(' - ').first;
+    return d.where((q) => q.label == label).firstOrNull ??
+        d.where((q) => q.label.split(' - ').first == kind).firstOrNull ??
+        (label.startsWith('Photo') ? null : d.where((q) => !q.label.startsWith('Photo') && !q.label.startsWith('Audio')).firstOrNull);
+  }
+
+  /// Post dobara parh kar naya seedha link, phir usi entry mein download
+  Future<void> _fresh(DownloadItem item) async {
+    if (item.active) return;
+    item.status = DlStatus.preparing;
+    item.error = '';
+    item.paused = false;
+    item.tries = 0;
+    item.token = null;
+    _changed();
+    var err = '';
+    Quality? q;
+    try {
+      final i = await again(item.url).timeout(const Duration(seconds: 90));
+      if (i != null) q = sameOf(i.qualities, item.quality);
+    } catch (e) {
+      err = e is ApiException ? e.message : reason(e);
+    }
+    if (item.status != DlStatus.preparing || !items.contains(item)) return; // is dauran user ne hata / rok di
+    if (q != null) {
+      item.qid = q.id;
+      item.received = item.total = 0;
+      item.pct = null;
+      item.status = DlStatus.queued;
+      _pump();
+    } else {
+      item.status = DlStatus.failed;
+      item.error = err.isNotEmpty ? err : 'Is post se video ka naya link nahi mila${LocalExtract.isX(item.url) && XPost.lastWhy.isNotEmpty ? ' (${XPost.lastWhy})' : ''}. Post hata di gayi ho sakti hai, ya thori der baad dobara try karein.';
+      _changed();
+    }
+    await _save();
   }
 
   /// Is file ki had: foran asar (yt-dlp wali ko wahin se dobara chalana parta hai)
@@ -787,6 +841,13 @@ class Downloads extends ChangeNotifier {
   }
 
   void _fallback(DownloadItem item) {
+    // X waghera ka seedha link purana / band ho gaya: ek dafa khud naya link lao
+    if (own(item.url) && item.qid.startsWith(LocalExtract.directPrefix) && !item.linkRefreshed && item.status == DlStatus.failed &&
+        RegExp(r'\b(401|403|404|410)\b').hasMatch('${item.why} ${item.error}')) {
+      item.linkRefreshed = true;
+      _fresh(item);
+      return;
+    }
     if (_torFallback(item)) return;
     _ytFallback(item).then((done) {
       if (!done) _autoRetry(item);
@@ -857,7 +918,7 @@ class Downloads extends ChangeNotifier {
   /// Tor par seedhi file link na chale to yt-dlp (Tor) se usi quality mein dobara
   bool _torFallback(DownloadItem item) {
     if (!Tor.I.isOn || !item.qid.startsWith(LocalExtract.directPrefix) || Api.isDirect(item.url)) return false;
-    if (!YtDlp.supported || item.platform == 'Instagram' || item.platform == 'X' || item.platform == 'YouTube') return false;
+    if (!YtDlp.supported || item.platform == 'Instagram' || item.platform.startsWith('X') || item.platform == 'YouTube') return false;
     // Pehle: page dobara parh kar NAYA link (purana link us waqt ke raaste se jura tha / expire ho gaya)
     if (!item.linkRefreshed) {
       item.linkRefreshed = true;

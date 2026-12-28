@@ -66,8 +66,8 @@ class XPost {
 
   static VideoInfo? _info(String id, String url, List<Quality> qs, String text, String thumb, String user) {
     if (qs.isEmpty) return null;
-    var t = text.replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
-    if (t.length > 80) t = t.substring(0, 80);
+    var t = Api.whole(text).replaceAll(RegExp(r'https://t\.co/\S+'), '').trim();
+    if (t.length > 80) t = Api.whole(t.substring(0, 80));
     return VideoInfo(
       url: url,
       title: t.isEmpty ? 'X post $id' : t,
