@@ -156,7 +156,7 @@ jobs:
       - name: Sirf PC - maujooda release mein
         if: ${{ contains(github.event.head_commit.message, '[exe]') }}
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release upload "$(gh release view --json tagName -q .tagName)" ../dist/NexGrab-Windows-Setup.exe dist/NexGrab-Windows-Setup.exe --clobber
+        run: gh release upload "$(gh release view --json tagName -q .tagName)" ../dist/NexGrab-Windows-Setup.exe --clobber
       - uses: softprops/action-gh-release@v2
         if: ${{ !contains(github.event.head_commit.message, '[exe]') }}
         with:
