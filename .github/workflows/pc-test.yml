@@ -37,6 +37,7 @@ jobs:
           ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:r=30:d=300 -c:v libx264 -preset ultrafast -g 60 -pix_fmt yuv420p $M v.mp4
           ffmpeg -v error -y -f lavfi -i sine=440:d=300 -c:a aac $M -frag_duration 2000000 a.mp4
           ffmpeg -v error -y -f lavfi -i testsrc=s=640x360:r=30:d=6 -c:v libx264 -preset ultrafast -g 60 -pix_fmt yuv420p $M ad.mp4
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 2 -subj /CN=www.youtube.com 2>/dev/null
           npm init -y >/dev/null; npm i playwright >/dev/null; npx playwright install chromium --no-shell
       - name: Chalao
         shell: pwsh
@@ -47,7 +48,4 @@ jobs:
           cd bgtest; $env:SHOT = "$PWD\shot.ps1"
           node t.js
           Get-Content $env:NXLOG
-          Get-ChildItem *.png | % { $_.Name; [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)).Length }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: shots, path: 'app/bgtest/*.png' }
+          foreach ($n in 's0','s1','s2','s3','mid') { if (Test-Path "$n.png") { "IMG $n " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\$n.png")) } }
