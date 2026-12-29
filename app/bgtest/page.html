@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf8><title>Test video - YouTube</title><body style="background:#fff"><div id="movie_player" class="html5-video-player"><video muted width=854 height=480></video></div>
+<script>
+const p=document.getElementById('movie_player'),v=document.querySelector('video');window.log=[];
+p.getPlayerResponse=()=>({playabilityStatus:{status:'OK'},videoDetails:{videoId:'aaaaaaaaaaa',title:'Test: video / naam?',lengthSeconds:'300'},streamingData:{adaptiveFormats:[{itag:136,mimeType:'video/mp4; codecs="avc1.4d401f"',width:1280,height:720,contentLength:'9000000'},{itag:134,mimeType:'video/mp4; codecs="avc1"',width:640,height:360,contentLength:'3000000'},{itag:140,mimeType:'audio/mp4',contentLength:'1600000'}]}});
+p.setPlaybackQualityRange=(a)=>{log.push(a);localStorage.setItem('yt-player-quality',a);localStorage.setItem('yt-player-volume','muted')};
+if(!location.hash)localStorage.setItem('yt-player-quality','USER');
+const boxes=b=>{const d=new DataView(b),o=[];let i=0,s=0;while(i<b.byteLength){const n=d.getUint32(i),t=String.fromCharCode(...new Uint8Array(b,i+4,4));i+=n;if(t==='moov'||t==='mdat'){o.push(b.slice(s,i));s=i}}return o};
+async function play(vu,au,dur,done){const ms=new MediaSource;v.src=URL.createObjectURL(ms);await new Promise(r=>ms.onsourceopen=r);ms.duration=dur;
+ const go=async(u,t)=>{const sb=ms.addSourceBuffer(t);const parts=boxes(await(await fetch(u)).arrayBuffer());let end=0;for(const c of parts){while(end&&sb.buffered.length&&sb.buffered.end(0)-v.currentTime>40)await new Promise(r=>setTimeout(r,50));if(c.byteLength>200000){sb.appendBuffer(c.slice(0))}else sb.appendBuffer(new Uint8Array(c));end=1;await new Promise(r=>sb.addEventListener('updateend',r,{once:true}));}};
+ v.play().catch(()=>{});await Promise.all([go(vu,'video/mp4; codecs="avc1.4d401f"'),au&&go(au,'audio/mp4; codecs="mp4a.40.2"')]);if(done){await new Promise(r=>v.onended=r,ms.endOfStream());done()}}
+p.loadVideoById=async()=>{log.push('load');p.classList.add('ad-showing');await play('/ad.mp4',null,6,()=>{});p.classList.remove('ad-showing');play('/v.mp4','/a.mp4',300)};
+</script>
