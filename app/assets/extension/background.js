@@ -214,5 +214,5 @@ chrome.tabs.onRemoved.addListener(async (id) => {
   const k = 'cap' + id, c = (await chrome.storage.session.get(k))[k];
   if (!c) return;
   chrome.storage.session.remove(k);
-  call('/cap/stat', { id: c, p: 0, err: 'YouTube wali chhoti window band kar di gayi' }).catch(() => {}); // mukammal ho chuki ho to app ise nahi ginti
+  call('/cap/stat', { id: c, p: 0, err: 'Chrome band ho gaya ya video wali window band ho gayi' }).catch(() => {}); // mukammal ho chuki ho to app ise nahi ginti
 });

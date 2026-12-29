@@ -10,6 +10,7 @@
     if (!box) { box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0f1320;color:#e8ecf5;display:grid;place-items:center;text-align:center;font:600 15px Segoe UI,Arial;padding:16px;white-space:pre-line'; }
     if (!box.isConnected && document.documentElement) document.documentElement.appendChild(box);
     box.textContent = 'NexGrab\n' + s;
+    document.title = 'NexGrab ' + id; // PC app isi se pehchan kar window chhupati hai
   }
   const b64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
   function finish() { over = true; tell('stop'); ask({ type: 'capClose' }); }

@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../config.dart';
+import '../desktop/win_ghost.dart';
 import 'api.dart';
 import 'captures.dart';
 import 'downloads.dart';
@@ -197,6 +198,7 @@ class PcBridge {
           if (it == null) return send(200, {'state': 'ask'});
           if (Capture.all.containsKey(it.id)) {
             _caps.remove(token);
+            WinGhost.watch(it.id);
             return send(200, {'state': 'go', 'url': Downloads.capUrl(it)});
           }
           if (!it.active) _caps.remove(token);
@@ -205,6 +207,7 @@ class PcBridge {
           final c = Capture.all['${j['id']}'];
           if (c == null || c.stop || c.hello) return send(200, {'ok': false});
           c.hello = true;
+          WinGhost.watch(c.id); // Resume: page aam tab mein khula tha, ab apni window mein jayega
           c.last = DateTime.now();
           return send(200, {'ok': true});
         case '/cap/data':
