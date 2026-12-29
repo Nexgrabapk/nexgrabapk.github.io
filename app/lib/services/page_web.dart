@@ -28,6 +28,7 @@ class PageWeb {
     if(!p.length&&rs&&/\.m3u8/.test(rs.getAttribute('src')||'')) p.push({u:rs.src&&/^http/.test(rs.src)?rs.src:rs.getAttribute('src'),h:0});
     // Jise page khud apni video kehta hai (link mein .mp4 ho ya na ho)
     var g=[];
+    document.querySelectorAll('video').forEach(function(v){ var s=v.currentSrc||''; if(/^http/.test(s)&&g.indexOf(s)<0) g.push(s); });
     ['og:video:secure_url','og:video:url','og:video','twitter:player:stream'].forEach(function(k){
       var e=document.querySelector('meta[property="'+k+'"],meta[name="'+k+'"]'); if(e&&/^http/.test(e.content)&&g.indexOf(e.content)<0) g.push(e.content); });
     document.querySelectorAll('video').forEach(function(v){
@@ -36,7 +37,7 @@ class PageWeb {
     });
     document.querySelectorAll('video source,link[as=fetch],link[as=video]').forEach(function(s){ o.push(s.src||s.href||''); });
     performance.getEntriesByType('resource').forEach(function(r){ o.push(r.name); });
-    o=o.filter(function(u){ return /^https?:.*\.(m3u8|mp4)(\?|#|$)/i.test(u); });
+    o=o.filter(function(u){ return /^https?:.*\.(m3u8|mpd|mp4|m4v|mkv|webm|avi|mov|3gp|3g2|flv|f4v|wmv|asf|mpg|mpeg|mpe|ogv|vob|divx|rmvb|rm)(\?|#|$)/i.test(u); });
     var m=document.querySelector('meta[property="og:title"]'), i=document.querySelector('meta[property="og:image"]');
     return JSON.stringify({p:p,g:g,u:o.slice(0,60),t:(m&&m.content)||document.title||'',i:(i&&i.content)||''});
   }catch(e){return ''}
@@ -47,7 +48,7 @@ class PageWeb {
   /// Page ki video: pehle m3u8 (poori video, sab qualities), warna mp4. Na ho to null.
   static (List<String>, List<String>) sort(Iterable<String> urls) {
     final ok = urls.where((u) => !_bad.hasMatch(u)).toSet();
-    bool hls(String u) => u.toLowerCase().contains('.m3u8');
+    bool hls(String u) => PageFind.stream.hasMatch(u);
     return (ok.where(hls).toList(), ok.where((u) => !hls(u)).toList());
   }
 
@@ -67,9 +68,9 @@ class PageWeb {
     final p = named(d['p'] as List? ?? const []);
     if (p.isNotEmpty || !meta) return p;
     for (final u in (d['g'] as List? ?? const []).map((e) => '$e')) {
-      if (u.contains('.m3u8') || !_tried.add(u)) continue;
-      final n = await PageFind.isVideo(Dio(BaseOptions(connectTimeout: const Duration(seconds: 10))), u, url);
-      if (n >= 0) return [Quality('${LocalExtract.directPrefix}mp4|$u', 'MP4', n > 0 ? PageFind.mb(n) : null)];
+      if (PageFind.stream.hasMatch(u) || !_tried.add(u)) continue;
+      final (n, x) = await PageFind.isVideo(Dio(BaseOptions(connectTimeout: const Duration(seconds: 10))), u, url);
+      if (n >= 0) return [Quality('${LocalExtract.directPrefix}$x|$u', x.toUpperCase(), n > 0 ? PageFind.mb(n) : null)];
     }
     return const [];
   }
@@ -79,7 +80,7 @@ class PageWeb {
       ..sort((a, b) => ((b['h'] ?? 0) as num).compareTo((a['h'] ?? 0) as num));
     return [
       for (final x in l)
-        if ('${x['u']}'.contains('.m3u8')) ...[if (YtDlp.supported) Quality('ytdlpurl:${x['u']}', 'Best (HLS)')]
+        if (PageFind.stream.hasMatch('${x['u']}')) ...[if (YtDlp.supported) Quality('ytdlpurl:${x['u']}', 'Best (HLS)')]
         else Quality('${LocalExtract.directPrefix}mp4|${x['u']}', (x['h'] as num) > 0 ? '${x['h']}p (MP4)' : 'MP4'),
     ];
   }
@@ -117,7 +118,7 @@ class PageWeb {
     final qs = named.isNotEmpty ? named : <Quality>[
       if (hls.isNotEmpty && YtDlp.supported) Quality('ytdlpurl:${hls.first}', 'Best (HLS)'),
       for (final (i, u) in mp4.take(4).indexed)
-        Quality('${LocalExtract.directPrefix}mp4|$u', mp4.length > 1 ? 'MP4 ${i + 1}' : 'MP4'),
+        Quality('${LocalExtract.directPrefix}${PageFind.extOf(u)}|$u', '${PageFind.extOf(u).toUpperCase()}${mp4.length > 1 ? ' ${i + 1}' : ''}'),
     ];
     if (qs.isEmpty) return null;
     final t = '${d['t'] ?? ''}'.trim();

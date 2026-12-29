@@ -49,7 +49,7 @@ const _scanJs = r'''
   }
   var out=[], seen={};
   function add(type,u,name,thumb){u=abs(u); if(!/^https?:/.test(u)||seen[u]) return; seen[u]=1; out.push({type:type,url:u,name:txt(name),thumb:thumb?abs(thumb):''});}
-  var vext=/\.(mp4|m4v|webm|mkv|mov|3gp|m3u8|mp3|m4a)(\?|#|$)/i;
+  var vext=/\.(mp4|m4v|webm|mkv|mov|avi|3gp|3g2|flv|f4v|wmv|asf|mpg|mpeg|ogv|vob|divx|rmvb|ts|m2ts|mts|m3u8|mpd|mp3|m4a)(\?|#|$)/i;
   document.querySelectorAll('video').forEach(function(v,i){
     var s=v.currentSrc||v.src; if(!s){var so=v.querySelector('source'); if(so) s=so.src;}
     if(s && !/^blob:/.test(s)) add('video', s, near(v)||document.title+' '+(i+1), v.poster);

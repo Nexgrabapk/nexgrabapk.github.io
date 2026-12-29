@@ -64,6 +64,7 @@ class Api {
 
   static const _mediaExt = [
     '.mp4', '.mkv', '.webm', '.mp3', '.m4a', '.mov', '.avi', '.3gp', '.wav', '.aac', '.flac', '.ogg',
+    '.m4v', '.flv', '.f4v', '.wmv', '.asf', '.mpg', '.mpeg', '.mpe', '.ogv', '.vob', '.divx', '.rmvb', '.rm', '.ts', '.m2ts', '.mts', '.3g2',
     '.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.zip', '.rar', '.7z', '.apk', '.exe',
     '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv', '.iso',
   ];

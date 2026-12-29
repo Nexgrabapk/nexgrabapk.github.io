@@ -37,7 +37,7 @@ class PcDialogs {
   static String category(String name) {
     final n = name.toLowerCase();
     bool ends(List<String> e) => e.any(n.endsWith);
-    if (ends(['.mp4', '.mkv', '.webm', '.mov', '.avi', '.3gp', '.m4v', '.ts', '.flv'])) return 'Video';
+    if (ends(['.mp4', '.mkv', '.webm', '.mov', '.avi', '.3gp', '.m4v', '.ts', '.flv', '.f4v', '.wmv', '.asf', '.mpg', '.mpeg', '.ogv', '.vob', '.divx', '.rmvb', '.m2ts', '.mts'])) return 'Video';
     if (ends(['.mp3', '.m4a', '.wav', '.aac', '.flac', '.ogg', '.opus'])) return 'Music';
     if (ends(['.zip', '.rar', '.7z', '.iso', '.tar', '.gz', '.bz2', '.xz'])) return 'Compressed';
     if (ends(['.exe', '.msi', '.apk', '.bat', '.msix', '.appx'])) return 'Programs';

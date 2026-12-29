@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexgrab/services/api.dart';
+import 'package:nexgrab/services/local_extract.dart';
 import 'package:nexgrab/services/page_find.dart';
 import 'package:nexgrab/services/page_web.dart';
 import 'package:nexgrab/services/ytdlp.dart';
@@ -94,5 +95,25 @@ void main() {
     expect(e, contains('HTTP 403'));
     expect(YtDlp.isBlockedError(e), isTrue);
     expect(File('lib/services/page_web.dart').existsSync(), isTrue);
+  });
+
+  test('page par har format ki video milti hai, sirf mp4 nahi', () async {
+    for (final x in ['mp4', 'avi', 'mkv', 'wmv', 'flv', 'mov', 'webm', 'mpg', 'mpeg', '3gp', 'ts', 'm4v', 'ogv', 'vob', 'AVI']) {
+      final net = _Net({'s.com/p': (200, 'text/html', '<title>T</title><a href="https://cdn.s.com/a/film_720p.$x?k=1&amp;z=2">x</a><script src="https://s.com/a.tsx"></script><a href="https://x.ts.com/p">')});
+      final i = await LocalExtract.pageMedia('https://s.com/p', via: Dio()..httpClientAdapter = net);
+      expect(i!.qualities.single.id, 'direct:${x.toLowerCase()}|https://cdn.s.com/a/film_720p.$x?k=1&z=2', reason: x);
+      expect(i.qualities.single.label, '720p (${x.toUpperCase()})');
+      expect(Api.isDirect('https://cdn.s.com/a/film.$x?k=1'), isTrue, reason: x);
+    }
+  });
+
+  test('link mein format na likha ho to server ke content-type se', () async {
+    for (final (ct, x) in [('video/x-msvideo', 'avi'), ('video/x-matroska', 'mkv'), ('video/webm', 'webm'), ('video/quicktime', 'mov'), ('video/mp2t', 'ts'), ('video/mp4', 'mp4')]) {
+      final net = _Net({'p.com/f/123': (206, ct, 'x')});
+      final i = await PageFind.fromHtml(Dio()..httpClientAdapter = net, 'https://p.com/v', '<meta property="og:video" content="https://p.com/f/123">');
+      expect(i!.qualities.single.id, 'direct:$x|https://p.com/f/123');
+    }
+    final (hls, files) = PageWeb.sort(['https://a/x.mpd?1', 'https://a/x.m3u8', 'https://a/x.avi']);
+    expect((hls.length, files.length), (2, 1));
   });
 }

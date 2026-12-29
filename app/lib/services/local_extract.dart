@@ -56,7 +56,7 @@ class LocalExtract {
     return null;
   }
 
-  /// Universal: kisi bhi page ke andar chhupe video links (mp4 / m3u8) khud dhoondo.
+  /// Universal: kisi bhi page ke andar chhupe video links (har format, m3u8 / mpd bhi) khud dhoondo.
   /// Jab yt-dlp ka us site wala hissa toot jaye (site ne page badla) tab bhi kaam kare.
   static Future<VideoInfo?> pageMedia(String url, {Dio? via}) async {
     final dio = via ??
@@ -72,21 +72,24 @@ class LocalExtract {
         .replaceAll(r'/', '/')
         .replaceAll(r'&', '&')
         .replaceAll('&amp;', '&');
-    final re = RegExp(r'https?://[^\s"<>\\]+?\.(?:mp4|m3u8)(?:\?[^\s"<>\\]*)?', caseSensitive: false);
+    // Host ke baad wala hissa hi dekho (x.ts.com jaisa domain video nahi); ".mp4/?token" wale links bhi
+    final re = RegExp('https?://[^\\s"<>\\\\/]+/[^\\s"<>\\\\]*?\\.(?:m3u8|mpd|${PageFind.exts})/?(?=\$|[?#"\'\\s<>\\\\&),;])(?:\\?[^\\s"<>\\\\]*)?', caseSensitive: false);
     final bad = RegExp(r'preview|trailer|thumb|sprite|teaser|/ads?/|vast|\.jpg|\.webp', caseSensitive: false);
-    final mp4 = <int, String>{};
+    final mp4 = <(int, String), String>{};
     final hls = <String>[];
     for (final m in re.allMatches(norm)) {
       final u = m.group(0)!.replaceAll("'", '');
       if (bad.hasMatch(u)) continue;
-      if (u.toLowerCase().contains('.m3u8')) {
+      if (PageFind.stream.hasMatch(u)) {
         if (!hls.contains(u)) hls.add(u);
       } else {
         final h = int.tryParse(RegExp(r'(\d{3,4})p').firstMatch(u)?.group(1) ?? '') ?? 0;
-        mp4.putIfAbsent(h, () => u);
+        mp4.putIfAbsent((h, PageFind.extOf(u)), () => u);
       }
     }
-    // .mp4 / .m3u8 wala koi link nahi: wo dekho jise page khud apni video kehta hai (link ke aakhir mein kuch bhi ho)
+    // HLS stream ho to us ke .ts tukre alag video nahi hain
+    if (hls.isNotEmpty) mp4.removeWhere((k, _) => const ['ts', 'm2ts', 'mts'].contains(k.$2));
+    // Kisi format wala koi link nahi: wo dekho jise page khud apni video kehta hai (link ke aakhir mein kuch bhi ho)
     if (mp4.isEmpty && hls.isEmpty) return PageFind.fromHtml(dio, url, html);
     String meta(String prop) =>
         RegExp('<meta[^>]+(?:property|name)="$prop"[^>]+content="([^"]*)"').firstMatch(html)?.group(1) ??
@@ -98,9 +101,10 @@ class LocalExtract {
     final qs = <Quality>[];
     // HLS: sab qualities ek saath, yt-dlp sab se behtar chunta hai
     if (hls.isNotEmpty && YtDlp.supported) qs.add(Quality('ytdlpurl:${hls.first}', 'Best (HLS)'));
-    final hs = mp4.keys.toList()..sort((a, b) => b.compareTo(a));
-    for (final h in hs) {
-      qs.add(Quality('${directPrefix}mp4|${mp4[h]}', h > 0 ? '${h}p (MP4)' : 'MP4'));
+    final hs = mp4.keys.toList()..sort((a, b) => b.$1.compareTo(a.$1));
+    for (final (h, x) in hs.take(12)) {
+      final t = x.toUpperCase();
+      qs.add(Quality('$directPrefix$x|${mp4[(h, x)]}', h > 0 ? '${h}p ($t)' : t));
     }
     if (qs.isEmpty) return null;
     return VideoInfo(

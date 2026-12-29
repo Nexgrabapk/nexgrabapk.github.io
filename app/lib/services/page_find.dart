@@ -11,6 +11,25 @@ class PageFind {
   PageFind._();
 
   static const direct = 'direct:'; // LocalExtract.directPrefix
+  /// Video file ke tamam aam format (ek hi jagah: page, browser aur seedhe link sab yahi dekhte hain)
+  static const exts = 'mp4|m4v|mkv|webm|avi|mov|3gp|3g2|flv|f4v|wmv|asf|mpg|mpeg|mpe|ogv|vob|divx|rmvb|rm|ts|m2ts|mts';
+  static final videoFile = RegExp('\\.($exts)/?(?:[?#]|\$)', caseSensitive: false);
+  static final stream = RegExp(r'\.(m3u8|mpd)(?:[?#]|$)', caseSensitive: false);
+
+  /// Link ka format, na likha ho to content-type se, warna mp4
+  static String extOf(String u, [String ct = '']) {
+    final x = videoFile.firstMatch(u)?.group(1)?.toLowerCase();
+    if (x != null) return x;
+    const t = {
+      'webm': 'webm', 'matroska': 'mkv', 'quicktime': 'mov', 'msvideo': 'avi', 'avi': 'avi', 'x-flv': 'flv', 'ms-wmv': 'wmv',
+      'ms-asf': 'asf', '3gpp': '3gp', 'mp2t': 'ts', 'video/mpeg': 'mpg', 'video/ogg': 'ogv',
+    };
+    for (final e in t.entries) {
+      if (ct.contains(e.key)) return e.value;
+    }
+    return 'mp4';
+  }
+
   static final _web = {
     'User-Agent': TkWeb.ua,
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -90,8 +109,8 @@ class PageFind {
     return out;
   }
 
-  /// Link waqai video file hai? (og:video aksar sirf player ka page hota hai.) Size bytes, na ho to -1
-  static Future<int> isVideo(Dio dio, String u, String referer) async {
+  /// Link waqai video file hai? (og:video aksar sirf player ka page hota hai.) (size bytes, format); na ho to size -1
+  static Future<(int, String)> isVideo(Dio dio, String u, String referer) async {
     try {
       final r = await dio.get<ResponseBody>(u,
           options: Options(
@@ -104,9 +123,9 @@ class PageFind {
       final n = int.tryParse(cr ?? (r.statusCode == 200 ? r.headers.value('content-length') ?? '' : '')) ?? 0;
       final sub = r.data?.stream.listen((_) {});
       await sub?.cancel(); // poori video yahan nahi utarni
-      return ct.startsWith('video/') || (ct.contains('octet-stream') && n > 50000) ? n : -1;
+      return (ct.startsWith('video/') || (ct.contains('octet-stream') && n > 50000) ? n : -1, extOf(u, ct));
     } catch (_) {
-      return -1;
+      return (-1, '');
     }
   }
 
@@ -116,15 +135,15 @@ class PageFind {
   static Future<VideoInfo?> fromHtml(Dio dio, String url, String html) async {
     final m = metas(html);
     for (final u in named(url, html).take(4)) {
-      if (u.toLowerCase().contains('.m3u8')) {
+      if (stream.hasMatch(u)) {
         if (!YtDlp.supported) continue;
         return _info(url, m, [Quality('ytdlpurl:$u', 'Best (HLS)')]);
       }
-      final n = await isVideo(dio, u, url);
+      final (n, x) = await isVideo(dio, u, url);
       if (n < 0) continue;
       final w = int.tryParse(m['og:video:width'] ?? '') ?? 0, h = int.tryParse(m['og:video:height'] ?? '') ?? 0;
       final p = w > 0 && h > 0 ? (w < h ? w : h) : 0;
-      return _info(url, m, [Quality('${direct}mp4|$u', p > 0 ? '${p}p (MP4)' : 'MP4', n > 0 ? mb(n) : null)]);
+      return _info(url, m, [Quality('$direct$x|$u', p > 0 ? '${p}p (${x.toUpperCase()})' : x.toUpperCase(), n > 0 ? mb(n) : null)]);
     }
     return null;
   }

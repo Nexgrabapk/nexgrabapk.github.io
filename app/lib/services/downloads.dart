@@ -283,7 +283,7 @@ class Downloads extends ChangeNotifier {
         item.thumbnail = item.path;
         return;
       }
-      if (!RegExp(r'\.(mp4|m4v|mkv|webm|mov|3gp|avi)$').hasMatch(p)) return;
+      if (!RegExp('\\.(${PageFind.exts})\$').hasMatch(p)) return;
       final dir = await getTemporaryDirectory();
       final out = '${dir.path}/thumb_${item.id}.jpg';
       final ok = await Bg.thumb(item.path, out);
@@ -370,7 +370,8 @@ class Downloads extends ChangeNotifier {
       'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'audio/mpeg': '.mp3',
       'audio/mp4': '.m4a', 'application/pdf': '.pdf', 'application/zip': '.zip',
       'application/vnd.android.package-archive': '.apk', 'image/svg+xml': '.svg', 'image/avif': '.avif',
-      'video/x-matroska': '.mkv', 'video/3gpp': '.3gp', 'video/x-msvideo': '.avi', 'audio/ogg': '.ogg',
+      'video/x-matroska': '.mkv', 'video/mp2t': '.ts', 'video/x-flv': '.flv', 'video/x-ms-wmv': '.wmv', 'video/x-ms-asf': '.asf',
+      'video/mpeg': '.mpg', 'video/ogg': '.ogv', 'video/avi': '.avi', 'video/x-m4v': '.m4v', 'video/3gpp': '.3gp', 'video/x-msvideo': '.avi', 'audio/ogg': '.ogg',
       'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/aac': '.aac', 'audio/flac': '.flac',
       'application/x-rar-compressed': '.rar', 'application/vnd.rar': '.rar', 'application/x-7z-compressed': '.7z',
       'application/msword': '.doc', 'application/vnd.ms-excel': '.xls', 'text/plain': '.txt', 'text/csv': '.csv',
@@ -742,7 +743,7 @@ class Downloads extends ChangeNotifier {
         }
       }
       // Codec: video H.264 MP4 na ho to phone par badal do
-      if (Settings.h264 && YtDlp.supported && RegExp(r'\.(webm|mkv|mov|avi|flv|3gp|ts|mp4|m4v)$', caseSensitive: false).hasMatch(item.path)) {
+      if (Settings.h264 && YtDlp.supported && PageFind.videoFile.hasMatch(item.path)) {
         item.status = DlStatus.downloading;
         final np = await YtDlp.ensureH264(item.id, item.path, onProgress: (p, stage) {
           item.pct = p;
