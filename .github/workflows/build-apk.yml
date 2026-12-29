@@ -30,6 +30,7 @@ jobs:
           channel: stable
           cache: true
       - name: Release key
+        if: ${{ !contains(github.event.head_commit.message, '[exe]') }}
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -52,6 +53,7 @@ jobs:
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
       - name: Latest yt-dlp APK ke andar (phone ko GitHub na khule tab bhi naya)
+        if: ${{ !contains(github.event.head_commit.message, '[exe]') }}
         run: |
           D=android/app/src/main/assets/ytdlp
           mkdir -p $D
@@ -67,14 +69,21 @@ jobs:
           printf '%s' "$TAG" > $D/version.txt
           ls -l $D; cat $D/version.txt; rm -f sums
       - name: Build APKs
+        if: ${{ !contains(github.event.head_commit.message, '[exe]') }}
         run: |
           mkdir -p ../dist
           # Ek hi APK - har phone (32 + 64 bit) par chalti hai
           flutter build apk --release
           mv build/app/outputs/flutter-apk/app-release.apk ../dist/NexGrab-Android.apk
       - name: Extension zip
-        run: cd assets/extension && zip -r ../../../dist/NexGrab-Extension.zip .
+        run: mkdir -p ../dist && cd assets/extension && zip -r ../../../dist/NexGrab-Extension.zip .
+      # "[exe]" wala commit: sirf PC. Phone walon ko update ka paigham nahi jata, maujooda release mein nayi files
+      - name: Sirf PC - extension
+        if: ${{ contains(github.event.head_commit.message, '[exe]') }}
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release upload "$(gh release view --json tagName -q .tagName)" ../dist/NexGrab-Extension.zip --clobber
       - uses: softprops/action-gh-release@v2
+        if: ${{ !contains(github.event.head_commit.message, '[exe]') }}
         with:
           tag_name: v${{ steps.ver.outputs.v }}
           name: NexGrab v${{ steps.ver.outputs.v }}
@@ -144,7 +153,12 @@ jobs:
         run: |
           choco install innosetup -y --no-progress
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "//DAppVersion=${{ needs.android.outputs.v }}" windows_installer/nexgrab.iss
+      - name: Sirf PC - maujooda release mein
+        if: ${{ contains(github.event.head_commit.message, '[exe]') }}
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release upload "$(gh release view --json tagName -q .tagName)" ../dist/NexGrab-Windows-Setup.exe --clobber
       - uses: softprops/action-gh-release@v2
+        if: ${{ !contains(github.event.head_commit.message, '[exe]') }}
         with:
           tag_name: v${{ needs.android.outputs.v }}
           files: dist/NexGrab-Windows-Setup.exe

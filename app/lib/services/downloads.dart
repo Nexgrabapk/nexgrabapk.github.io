@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../desktop/win_ghost.dart';
 import 'api.dart';
 import 'bg.dart';
 import 'big_file.dart';
@@ -1033,7 +1034,7 @@ class Downloads extends ChangeNotifier {
           cap.fail(Exception('Chrome se jawab nahi aaya. YouTube ki video khol kar NexGrab ka Download button dobara dabayein.'));
         }
         if (cap.hello && DateTime.now().difference(cap.last).inSeconds > 100) {
-          cap.fail(Exception('YouTube wali chhoti window se data aana band ho gaya. Dobara Download dabayein.'));
+          cap.fail(Exception('Chrome se video ka data aana band ho gaya. Dobara Download dabayein.'));
         }
         _changed(force: false);
       });
@@ -1072,6 +1073,7 @@ class Downloads extends ChangeNotifier {
     } finally {
       dog?.cancel();
       await c?.clean();
+      WinGhost.done(item.id);
     }
     _pump();
     await _save();

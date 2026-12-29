@@ -1,5 +1,6 @@
 // IDM jaisa: chalti / nazar aati video par "⬇ Download" button. Click -> resolutions -> chuno -> NexGrab PC app mein download.
 (function () {
+  if (/^#nxcap=/.test(location.hash)) return; // peeche chalti download window: yahan button nahi
   if (window.__nexgrab2) return; window.__nexgrab2 = true;
   const S = (t, c) => { const e = document.createElement(t); if (c) e.className = c; return e; };
   // Extension dobara load / update hui ho to purane khule page mein chrome.runtime gayab ho jata hai
@@ -80,7 +81,7 @@
           await new Promise((r) => setTimeout(r, 1000));
           const p = await send({ type: 'capPoll', token: s.token });
           if (!p.ok || p.state === 'no') return closePanel();
-          if (p.state === 'go') { say('✓ Shuru ho gaya. Ek chhoti YouTube window khulegi, usay band na karein.'); setTimeout(closePanel, 4000); return; }
+          if (p.state === 'go') { say('✓ Shuru ho gaya, peeche download ho rahi hai. Chrome khula rakhein.'); setTimeout(closePanel, 4000); return; }
           if (p.state === 'wait') say('Line mein hai, baari aane par shuru hogi. Ye page khula rakhein.');
         }
       };
