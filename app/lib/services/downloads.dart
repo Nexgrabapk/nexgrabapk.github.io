@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../desktop/win_ghost.dart';
 import 'api.dart';
+import 'archive_files.dart' show ArchiveFiles;
 import 'bg.dart';
 import 'big_file.dart';
 import 'leftovers.dart';
@@ -741,6 +742,22 @@ class Downloads extends ChangeNotifier {
             _changed(force: false);
           },
         );
+        }
+      }
+      // "Film.mkv.zip" -> "Film.mkv"
+      if (ArchiveFiles.videoZip(item.path)) {
+        item.stage = 'zip';
+        _changed();
+        final dir = File(item.path).parent.path;
+        final np = await ArchiveFiles.openVideoZip(item.path, (n) => _uniquePath(dir, safeName(n)), onProgress: (p) {
+          item.pct = p;
+          _changed(force: false);
+        }, onJob: (j) => item.token?.whenCancel.then((_) => j.cancel()));
+        item.pct = null;
+        item.stage = '';
+        if (np != item.path) {
+          item.path = np;
+          item.total = item.received = await File(np).length();
         }
       }
       // Codec: video H.264 MP4 na ho to phone par badal do

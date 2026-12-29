@@ -419,7 +419,7 @@ class _ProgressDialog extends StatelessWidget {
         final status = switch (d.status) {
           DlStatus.queued => d.held ? 'Baad mein (Later)' : 'Line mein...',
           DlStatus.preparing => 'Connect ho raha hai...',
-          DlStatus.downloading => d.stage == 'convert' ? 'MP4 bana raha hai...' : 'Data aa raha hai...',
+          DlStatus.downloading => d.stage == 'zip' ? 'ZIP se video nikaal raha hai...' : d.stage == 'convert' ? 'MP4 bana raha hai...' : 'Data aa raha hai...',
           DlStatus.done => 'Mukammal ✓',
           DlStatus.failed => 'Fail: ${d.error}',
           DlStatus.cancelled => d.paused ? 'Ruka hua (Pause)' : 'Cancel',

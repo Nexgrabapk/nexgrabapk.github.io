@@ -209,6 +209,44 @@ class ArchiveFiles {
     }
   }
 
+  /// "Film.mkv.zip": server ne video ke naam par .zip laga diya. Asal mein ZIP na ho to sirf naam theek;
+  /// waqai ZIP ho aur us mein yehi ek video ho to nikaal kar ZIP hata do. Kuch aur ho to file jaisi hai waisi.
+  static bool videoZip(String p) => extOf(p) == 'zip' && isVideo(p.substring(0, p.length - 4));
+
+  static Future<String> openVideoZip(String path, String Function(String name) place,
+      {void Function(double)? onProgress, void Function(ArchiveFiles job)? onJob}) async {
+    if (!videoZip(path)) return path;
+    final name = path.split(RegExp(r'[/\\]')).last;
+    final r = await File(path).open();
+    final h = await r.read(4);
+    await r.close();
+    if (h.length < 4) return path;
+    if (h[0] != 0x50 || h[1] != 0x4b) {
+      final out = place(name.substring(0, name.length - 4));
+      await File(path).rename(out);
+      return out;
+    }
+    final job = ArchiveFiles(path);
+    final List<ArcEntry> l;
+    try {
+      l = await job.list();
+    } catch (_) {
+      return path;
+    }
+    final v = l.where((e) => isVideo(e.name)).toList();
+    final all = l.fold<int>(0, (a, e) => a + e.size);
+    if (v.length != 1 || v.first.locked || v.first.size < all * 0.95) return path;
+    onJob?.call(job);
+    final out = place(v.first.name);
+    try {
+      await job.extract(v.first, out, onProgress: onProgress);
+    } catch (_) {
+      return path; // jagah kam / password / kharab: ZIP mehfooz rahe
+    }
+    await File(path).delete();
+    return out;
+  }
+
   void cancel() {
     _stop = true;
     _iso?.kill(priority: Isolate.immediate);

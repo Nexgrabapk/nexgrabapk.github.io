@@ -371,7 +371,7 @@ class _WinAppState extends State<_WinApp> {
     final status = switch (s) {
       'queued' => st['held'] == true ? 'Baad mein (Later)' : ('${st['why']}'.isEmpty ? 'Line mein...' : 'Ruka: ${st['why']}, khud dobara'),
       'preparing' => 'Connect ho raha hai...',
-      'downloading' => st['stage'] == 'convert' ? 'MP4 bana raha hai...' : 'Data aa raha hai...',
+      'downloading' => st['stage'] == 'zip' ? 'ZIP se video nikaal raha hai...' : st['stage'] == 'convert' ? 'MP4 bana raha hai...' : 'Data aa raha hai...',
       'failed' => 'Fail: ${st['error']}',
       _ => st['paused'] == true ? 'Ruka hua (Pause)' : 'Cancel',
     };
