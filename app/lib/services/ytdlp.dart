@@ -188,13 +188,19 @@ class YtDlp {
       return 'X ne is post ki video bina account nahi di. Aksar ye 18+ (sensitive) post hoti hai: X aisi media sirf '
           'login walon ko dikhata hai. Public post ho to thori der baad dobara try karein.$tail';
     }
+    final http = RegExp(r'http error (\d{3})').firstMatch(l)?.group(1);
+    if (http != null) {
+      return http == '404' || http == '410'
+          ? 'Ye post ab maujood nahi (HTTP $http). Link check karein.$tail'
+          : 'Site ne app ki request qubool nahi ki (HTTP $http). NexGrab ke Browser tab mein ye page khol kar video chalayein, wahan se download ho sakti hai.$tail';
+    }
     if (l.contains('unsupported url')) return 'Is link mein video nahi mili (site support nahi ya page par video nahi).';
     if (l.contains('private') || l.contains('login') || l.contains('cookies') || l.contains('sign in')) {
       return 'Site ne yeh video bina login nahi di. Aam public video ke liye login ki zaroorat nahi hoti; yeh video private, '
           '18+ ya hata di gayi ho sakti hai. Link dobara check karein.$tail';
     }
     if (l.contains('unable to download webpage') || l.contains('timed out') || l.contains('network')) {
-      return 'Site se rabta nahi hua. Internet check karein ya Tor on kar ke try karein.';
+      return 'Site se rabta nahi hua. Internet check karein ya Tor on kar ke try karein.$tail';
     }
     if (l.contains('extractor error') || l.contains('unable to extract') || l.contains('no video formats')) {
       return 'Is site ne apna page badal diya hai, is liye video nahi mil saki. NexGrab ke Browser tab mein ye page khol '

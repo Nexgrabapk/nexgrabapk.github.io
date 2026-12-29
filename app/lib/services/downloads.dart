@@ -18,6 +18,7 @@ import 'seg_fetch.dart';
 import 'seg_plan.dart';
 import 'captures.dart';
 import 'settings.dart';
+import 'page_find.dart';
 import 'tk_web.dart';
 import 'tor.dart';
 import 'x_post.dart';
@@ -471,7 +472,7 @@ class Downloads extends ChangeNotifier {
     if (old.isCap) return resume(old); // Chrome wala: YouTube ka page dobara khulega
     // X, Instagram, Telegram, TikTok: video isi app ne khud nikali thi. Naya link bhi wahin se lao;
     // yt-dlp in par login maangta hai (X ki 18+ post waghera)
-    if (own(old.url) && (old.quality.endsWith('(phone)') || old.quality.endsWith('(original)'))) {
+    if (own(old.url) && (old.quality.endsWith('(phone)') || old.quality.endsWith('(original)') || PageFind.isSnap(old.url))) {
       _fresh(old);
       return;
     }
@@ -495,7 +496,7 @@ class Downloads extends ChangeNotifier {
     if (old.limitOn) setLimit(it, true, old.limitKb);
   }
 
-  static bool own(String u) => LocalExtract.isX(u) || LocalExtract.isInstagram(u) || LocalExtract.isTelegram(u) || TkWeb.isTikTok(u);
+  static bool own(String u) => LocalExtract.isX(u) || LocalExtract.isInstagram(u) || LocalExtract.isTelegram(u) || TkWeb.isTikTok(u) || PageFind.isSnap(u);
 
   /// Post dobara parhne ka raasta (test mein badla ja sakta hai)
   static Future<VideoInfo?> Function(String url) again = LocalExtract.tryInfo;
@@ -521,7 +522,7 @@ class Downloads extends ChangeNotifier {
     var err = '';
     Quality? q;
     try {
-      final i = await again(item.url).timeout(const Duration(seconds: 90));
+      final i = await (PageFind.isSnap(item.url) ? Api.fetchInfo : again)(item.url).timeout(const Duration(seconds: 90));
       if (i != null) q = sameOf(i.qualities, item.quality);
     } catch (e) {
       err = e is ApiException ? e.message : reason(e);

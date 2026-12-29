@@ -8,6 +8,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'api.dart';
 import 'bg.dart';
 import 'ig_web.dart';
+import 'page_find.dart';
 import 'tk_web.dart';
 import 'x_post.dart';
 import 'ytdlp.dart';
@@ -47,6 +48,8 @@ class LocalExtract {
       if (isTelegram(url)) return await telegram(url);
       // TikTok: app ke andar ka browser (bina login) - phone ka yt-dlp TikTok par 'login karo' page pata tha
       if (TkWeb.isTikTok(url)) return await TkWeb.info(url);
+      if (PageFind.isSnap(url)) return await PageFind.snap(url);
+      if (PageFind.isReddit(url)) return await PageFind.reddit(url, other: Api.fetchInfo);
     } on ApiException {
       rethrow;
     } catch (_) {}
@@ -83,7 +86,8 @@ class LocalExtract {
         mp4.putIfAbsent(h, () => u);
       }
     }
-    if (mp4.isEmpty && hls.isEmpty) return null;
+    // .mp4 / .m3u8 wala koi link nahi: wo dekho jise page khud apni video kehta hai (link ke aakhir mein kuch bhi ho)
+    if (mp4.isEmpty && hls.isEmpty) return PageFind.fromHtml(dio, url, html);
     String meta(String prop) =>
         RegExp('<meta[^>]+(?:property|name)="$prop"[^>]+content="([^"]*)"').firstMatch(html)?.group(1) ??
         RegExp('<meta[^>]+content="([^"]*)"[^>]+(?:property|name)="$prop"').firstMatch(html)?.group(1) ??

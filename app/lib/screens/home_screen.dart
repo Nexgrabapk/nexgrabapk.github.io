@@ -387,7 +387,7 @@ class HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _sites() {
-    const sites = ['YouTube', 'Instagram', 'Facebook', 'TikTok', 'X', 'Pinterest', 'Vimeo', 'Koi bhi file link'];
+    const sites = ['YouTube', 'Instagram', 'Facebook', 'TikTok', 'X', 'Pinterest', 'Snapchat', 'Reddit', 'Vimeo', 'Koi bhi file link'];
     return NxCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

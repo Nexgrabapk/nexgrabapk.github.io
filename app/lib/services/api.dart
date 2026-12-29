@@ -85,6 +85,8 @@ class Api {
     if (u.contains('pinterest.')) return 'Pinterest';
     if (u.contains('dailymotion.')) return 'Dailymotion';
     if (u.contains('vimeo.com')) return 'Vimeo';
+    if (u.contains('snapchat.com')) return 'Snapchat';
+    if (u.contains('reddit.com') || u.contains('redd.it')) return 'Reddit';
     return 'Web';
   }
 
@@ -96,7 +98,15 @@ class Api {
   static bool get hasOwnTor => Platform.isAndroid || Platform.isWindows;
 
   /// Pakistan mein khuli login wali sites: Tor par ye captcha / login maangti hain, is liye seedha net
-  static bool noTor(String url) {
+  static bool noTor(String url) => _account(url) || _on(url, const ['snapchat.com', 'sc-cdn.net', 'reddit.com', 'redd.it', 'redditmedia.com', 'pinterest.com', 'pinimg.com', 'pin.it']);
+
+  static bool _on(String url, List<String> l) {
+    final h = (Uri.tryParse(url)?.host ?? '').toLowerCase();
+    return l.any((d) => h == d || h.endsWith('.$d'));
+  }
+
+  /// In ke apne raaste hain: page parhne wala aam tareeqa in par nahi chalta
+  static bool _account(String url) {
     final h = (Uri.tryParse(url)?.host ?? '').toLowerCase();
     return const ['instagram.com', 'cdninstagram.com', 'facebook.com', 'fbcdn.net', 'fb.watch', 'threads.net',
       'youtube.com', 'youtu.be', 'googlevideo.com', 'x.com', 'twitter.com', 'twimg.com', 'tiktok.com', 'tiktokcdn.com']
@@ -180,6 +190,27 @@ class Api {
         if (t != null) return t;
       } catch (_) {}
     }
+    // Site ka page khud parho: pehle seedhe code se, phir chhupe browser mein
+    Future<VideoInfo?> readPage(bool viaTor) async {
+      status.value = 'Page khud parh raha hoon...';
+      try {
+        final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure(timeout: const Duration(minutes: 5)) ? Tor.I.dio() : null);
+        if (pm != null) return pm;
+      } on DioException catch (e) {
+        // Seedhe net se site khulti hi nahi (band site): browser bhi nahi khol payega, foran Tor ki baari
+        if (!viaTor && e.response == null) return null;
+      } catch (_) {}
+      status.value = 'Page ko browser mein khol kar video dhoond raha hoon...';
+      try {
+        // Pehle dekho link seedhi file to nahi (zip, apk...): browser sirf web page ke liye
+        final f = await _probeFile(url);
+        if (f != null) return f;
+        return await PageWeb.turn(() => PageWeb.info(url).timeout(const Duration(seconds: 45), onTimeout: () => null));
+      } catch (_) {}
+      return null;
+    }
+
+    var pageRead = false;
     // Phone ke andar yt-dlp (server ki zaroorat nahi) - 1000+ sites
     String? ytErr;
     if (YtDlp.supported) {
@@ -218,6 +249,12 @@ class Api {
         if (ig != null) return ig;
         igAcc = LocalExtract.lastIgError;
       }
+      // Tor se PEHLE page khud parho (seedhe net se): aksar video wahin hoti hai, Tor ka lamba intezar bachta hai
+      if (!wantTor && ytErr != null && !_account(url)) {
+        pageRead = true;
+        final p = await readPage(false);
+        if (p != null) return p;
+      }
       // .onion, ya mulk mein band video: Tor se dobara (social sites kabhi nahi; Tor ka intezar hadd mein)
       if (wantTor || (ytErr != null && !social && (YtDlp.isBlockedError(ytErr) || YtDlp.maybeBlockedPage(ytErr)))) {
         status.value = 'Tor chala raha hoon (band site)...';
@@ -234,22 +271,13 @@ class Api {
       }
     }
     // yt-dlp ka us site wala hissa toot gaya ho (site ne page badla): page khud parh kar video dhoondo
-    if (!isDirect(url) && !social) {
-      status.value = 'Page khud parh raha hoon...';
-      final viaTor = Tor.I.supported &&
+    if (!_account(url)) {
+      final viaTor = Tor.I.supported && !social &&
           (Tor.I.isOn || isOnion(url) || (ytErr != null && (YtDlp.isBlockedError(ytErr) || YtDlp.maybeBlockedPage(ytErr))));
-      try {
-        final pm = await LocalExtract.pageMedia(url, via: viaTor && await Tor.I.ensure(timeout: const Duration(minutes: 5)) ? Tor.I.dio() : null);
-        if (pm != null) return pm;
-      } catch (_) {}
-      status.value = 'Page ko browser mein khol kar video dhoond raha hoon...';
-      try {
-        // Pehle dekho link seedhi file to nahi (zip, apk...): browser sirf web page ke liye
-        final f = await _probeFile(url);
-        if (f != null) return f;
-        final pw = await PageWeb.turn(() => PageWeb.info(url).timeout(const Duration(seconds: 45), onTimeout: () => null));
-        if (pw != null) return pw;
-      } catch (_) {}
+      if (viaTor || !pageRead) {
+        final p = await readPage(viaTor);
+        if (p != null) return p;
+      }
     }
     // Universal: link kisi bhi file ka ho (zip, apk, pdf, video...) to asli naam/type ke saath seedha
     final file = await _probeFile(url);
