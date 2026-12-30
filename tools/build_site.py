@@ -68,7 +68,7 @@ TOOL = """<div class="tool" id="tool">
 
 APPS = f"""<div class="apps">
 <a class="app" href="{DL}NexGrab-Android.apk"><span class="ai">📱</span><span><b>Android app</b><small>Phone par 1000+ sites, Tor, ek saath kai downloads</small></span></a>
-<a class="app" href="idm-alternative.html"><span class="ai">💻</span><span><b>Windows PC</b><small>IDM jaisa: naam, folder, Pause / Resume</small></span></a>
+<a class="app" href="https://github.com/Nexgrabapk/nexgrabapk.github.io/releases/latest/download/NexGrab-Windows-Setup.exe"><span class="ai">💻</span><span><b>Windows PC</b><small>IDM jaisa: naam, folder, Pause / Resume</small></span></a>
 <a class="app" href="extension-guide.html"><span class="ai">🧩</span><span><b>Chrome / Edge</b><small>Video par seedha Download button</small></span></a>
 </div>"""
 
