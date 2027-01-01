@@ -1,80 +1,46 @@
-// NexGrab web - ek box: link khud pehchano, server se qualities, download. Light / dark theme.
+// NexGrab web: theme, sahi device ka button pehle, aur taza version GitHub se.
 (function () {
-  var SERVER = 'https://nexgrab-api-n28k.onrender.com';
-  var $ = function (id) { return document.getElementById(id); };
-
-  // ---- theme
-  var tb = $('theme');
+  var root = document.documentElement, tb = document.getElementById('theme');
   if (tb) tb.onclick = function () {
-    var t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-    document.documentElement.dataset.theme = t;
+    var t = root.dataset.theme === 'light' ? 'dark' : 'light';
+    root.dataset.theme = t;
     try { localStorage.setItem('nx-theme', t); } catch (e) {}
   };
 
-  var inp = $('url'), go = $('go'), msg = $('msg'), res = $('result'), plat = $('plat'), hint = $('hint');
-  if (!inp) return;
+  // PC par Windows wala button pehle
+  var cta = document.getElementById('cta');
+  if (cta && /Windows/i.test(navigator.userAgent)) {
+    var w = cta.querySelector('[data-os=windows]'), a = cta.querySelector('[data-os=android]');
+    cta.insertBefore(w, a); w.classList.remove('alt'); a.classList.add('alt');
+  }
 
-  var SITES = [
-    [/youtu\.?be/i, 'YouTube'], [/instagram\.com/i, 'Instagram'], [/tiktok\.com/i, 'TikTok'],
-    [/facebook\.com|fb\.watch/i, 'Facebook'], [/(^|\.)x\.com|twitter\.com/i, 'X'],
-    [/pinterest\.|pin\.it/i, 'Pinterest'], [/vimeo\.com/i, 'Vimeo'], [/reddit\.com|redd\.it/i, 'Reddit'],
-    [/\.onion(\/|$)/i, 'Tor (.onion)'], [/\.(mp4|mkv|webm|mp3|m4a|zip|rar|7z|iso|apk|exe|pdf)(\?|$)/i, 'Seedhi file']
-  ];
-  var HINT = hint ? hint.innerHTML : '';
-  function pick(t) { var m = (t || '').match(/https?:\/\/[^\s<>"]+/); return m ? m[0] : ''; }
-  function detect() {
-    var u = pick(inp.value), s = null;
-    if (u) for (var i = 0; i < SITES.length; i++) { var h = u.replace(/^https?:\/\//, ''); if (SITES[i][0].test(h)) { s = SITES[i]; break; } }
-    plat.classList.toggle('on', !!u);
-    if (hint) hint.innerHTML = u ? (s ? '<b>' + s[1] + '</b> ka link pehchana' : 'Link mil gaya, koshish karte hain') : HINT;
+  // 3D figures: sirf jab nazar aane lagein
+  var figs = document.querySelectorAll('[data-fig]');
+  if (figs.length && 'IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) {
+      if (!es.some(function (e) { return e.isIntersecting; })) return;
+      io.disconnect();
+      var s = document.createElement('script'); s.src = 'assets/figures.js?v=4'; document.body.appendChild(s);
+    }, { rootMargin: '200px' });
+    figs.forEach(function (f) { io.observe(f); });
   }
-  function say(t, kind) {
-    msg.className = 'msg' + (kind === 'err' ? ' err' : '');
-    msg.innerHTML = '';
-    if (!t) return;
-    if (kind === 'load') { var s = document.createElement('span'); s.className = 'spin'; msg.appendChild(s); }
-    msg.appendChild(document.createTextNode(t));
-  }
-  $('paste').onclick = function () {
-    if (navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then(function (t) { inp.value = pick(t) || t.trim(); detect(); grab(); }).catch(function () { inp.focus(); });
-    } else inp.focus();
-  };
-  inp.addEventListener('input', detect);
-  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') grab(); });
-  go.onclick = grab;
 
-  function grab() {
-    var u = pick(inp.value);
-    detect();
-    if (!u) { say('Link paste karein (https:// se shuru hota hai)', 'err'); return; }
-    go.disabled = true; res.hidden = true;
-    say(/\.onion(\/|$)/i.test(u) ? 'Tor se dhoond rahe hain... (thora waqt lagta hai)' : 'Video dhoond rahe hain...', 'load');
-    fetch(SERVER + '/api/info?url=' + encodeURIComponent(u))
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (x) {
-        go.disabled = false;
-        if (!x.ok) { say(x.j.detail || 'Ye link download nahi ho saka', 'err'); return; }
-        var d = x.j;
-        $('thumb').src = d.thumbnail || 'assets/logo-192.png';
-        $('title').textContent = d.title || 'Video';
-        $('meta').textContent = [d.platform, d.uploader, d.duration].filter(Boolean).join(', ');
-        var q = $('q'); q.innerHTML = '';
-        (d.qualities || []).forEach(function (o) {
-          var a = document.createElement('a');
-          var audio = /mp3|audio|m4a/i.test(o.id + ' ' + o.label);
-          a.className = audio ? 'aud' : '';
-          a.href = SERVER + '/api/download?url=' + encodeURIComponent(u) + '&q=' + encodeURIComponent(o.id);
-          a.rel = 'nofollow';
-          a.textContent = o.label + ' ';
-          if (o.size) { var sm = document.createElement('small'); sm.textContent = o.size; a.appendChild(sm); }
-          a.onclick = function () { say('Download shuru... lambi video mein server ko file tayyar karne mein thora waqt lagta hai.', 'load'); };
-          q.appendChild(a);
-        });
-        res.hidden = false; say('');
-      })
-      .catch(function () { go.disabled = false; say('Server se rabta nahi hua. 1 minute baad dobara try karein.', 'err'); });
-  }
-  var p = new URLSearchParams(location.search).get('url');
-  if (p) { inp.value = p; grab(); } else detect();
+  // Version, size, tareekh, SHA256: page mein likhe hue hain, naya release aaye to khud taza
+  var spots = document.querySelectorAll('[data-rel]');
+  if (!spots.length || !window.fetch) return;
+  var M = 'January February March April May June July August September October November December'.split(' ');
+  function day(s) { var p = s.slice(0, 10).split('-'); return +p[2] + ' ' + M[p[1] - 1] + ' ' + p[0]; }
+  fetch('https://api.github.com/repos/Nexgrabapk/nexgrabapk.github.io/releases/latest')
+    .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+    .then(function (d) {
+      var by = {}; d.assets.forEach(function (x) { by[x.name] = x; });
+      spots.forEach(function (el) {
+        var f = by[el.dataset.rel], k = el.dataset.k, v = '';
+        if (k === 'tag') v = d.tag_name.replace(/^v/, '');
+        else if (k === 'date') v = day(f ? f.updated_at : d.published_at);
+        else if (f && k === 'size') v = f.size >= 1e6 ? Math.round(f.size / 1e6) + ' MB' : Math.round(f.size / 1e3) + ' KB';
+        else if (f && k === 'sha' && f.digest) v = f.digest.replace('sha256:', '');
+        if (v) el.textContent = v;
+      });
+    }).catch(function () {});
 })();

@@ -1,0 +1,21 @@
+{
+ "tag": "v2.2.8",
+ "date": "2026-12-29",
+ "files": {
+  "NexGrab-Android.apk": {
+   "size": 173675110,
+   "sha": "502b3bf3a0ea20fd07b51dd3c1671d2d253f9e22103e7bdf95d61051631b47fb",
+   "date": "2026-12-29"
+  },
+  "NexGrab-Extension.zip": {
+   "size": 37206,
+   "sha": "8ecf67a90b51ba049ad2f031aa7fbf30a799956e847785ac037a204dd5bb32f0",
+   "date": "2026-12-29"
+  },
+  "NexGrab-Windows-Setup.exe": {
+   "size": 143254221,
+   "sha": "cb9b65571cab514fd7a427581c700ca14c57ccc2fe0aee4c33ba1b100aab0638",
+   "date": "2026-12-29"
+  }
+ }
+}

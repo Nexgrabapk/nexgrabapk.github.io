@@ -3,12 +3,13 @@
 Video downloader by **WSNex** — link paste karo, video grab karo.
 
 ## Website
-**https://nexgrabapk.github.io/** — online downloader (YouTube, Instagram, TikTok, Facebook, VPN/Tor links)
+**https://nexgrabapk.github.io/** — app download (Android, Windows, Chrome / Edge extension), guides aur changelog
 
 ## Download
-Latest APK: **[Releases](../../releases/latest)**
-- `NexGrab-vX.Y.Z-arm64.apk` — zyada tar phones (chhoti file)
-- `NexGrab-vX.Y.Z.apk` — har phone par chalti hai
+Latest files: **[Releases](../../releases/latest)**
+- `NexGrab-Android.apk` — har Android phone (7+)
+- `NexGrab-Windows-Setup.exe` — Windows 10 / 11
+- `NexGrab-Extension.zip` — Chrome / Edge
 
 ## Features
 - YouTube, Instagram, Facebook, TikTok, X, Pinterest, Vimeo + koi bhi direct file link
@@ -27,3 +28,6 @@ Latest APK: **[Releases](../../releases/latest)**
 1. `app/pubspec.yaml` mein `version:` aur `app/lib/config.dart` mein `appVersion` badlo
 2. Actions → **Build NexGrab APK** → **Run workflow**
 3. APK Releases mein aa jayegi, aur purani app mein **Update** button aa jayega
+
+## Istemal
+Sirf apna ya ijazat wala content download karein. NexGrab ka YouTube, Instagram, TikTok, Facebook, X ya IDM se koi taluq nahi.
