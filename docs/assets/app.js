@@ -15,18 +15,18 @@
   if (!inp) return;
 
   var SITES = [
-    [/youtu\.?be/i, '▶️', 'YouTube'], [/instagram\.com/i, '📸', 'Instagram'], [/tiktok\.com/i, '🎵', 'TikTok'],
-    [/facebook\.com|fb\.watch/i, '📘', 'Facebook'], [/(^|\.)x\.com|twitter\.com/i, '✖️', 'X'],
-    [/pinterest\.|pin\.it/i, '📌', 'Pinterest'], [/vimeo\.com/i, '🎬', 'Vimeo'], [/reddit\.com|redd\.it/i, '👽', 'Reddit'],
-    [/\.onion(\/|$)/i, '🧅', 'Tor (.onion)'], [/\.(mp4|mkv|webm|mp3|m4a|zip|rar|7z|iso|apk|exe|pdf)(\?|$)/i, '📄', 'Seedhi file']
+    [/youtu\.?be/i, 'YouTube'], [/instagram\.com/i, 'Instagram'], [/tiktok\.com/i, 'TikTok'],
+    [/facebook\.com|fb\.watch/i, 'Facebook'], [/(^|\.)x\.com|twitter\.com/i, 'X'],
+    [/pinterest\.|pin\.it/i, 'Pinterest'], [/vimeo\.com/i, 'Vimeo'], [/reddit\.com|redd\.it/i, 'Reddit'],
+    [/\.onion(\/|$)/i, 'Tor (.onion)'], [/\.(mp4|mkv|webm|mp3|m4a|zip|rar|7z|iso|apk|exe|pdf)(\?|$)/i, 'Seedhi file']
   ];
   var HINT = hint ? hint.innerHTML : '';
   function pick(t) { var m = (t || '').match(/https?:\/\/[^\s<>"]+/); return m ? m[0] : ''; }
   function detect() {
     var u = pick(inp.value), s = null;
     if (u) for (var i = 0; i < SITES.length; i++) { var h = u.replace(/^https?:\/\//, ''); if (SITES[i][0].test(h)) { s = SITES[i]; break; } }
-    plat.textContent = s ? s[1] : '🔗';
-    if (hint) hint.innerHTML = u ? (s ? '<b>' + s[2] + '</b> ka link pehchana ✓' : 'Link mil gaya ✓ - koshish karte hain') : HINT;
+    plat.classList.toggle('on', !!u);
+    if (hint) hint.innerHTML = u ? (s ? '<b>' + s[1] + '</b> ka link pehchana' : 'Link mil gaya, koshish karte hain') : HINT;
   }
   function say(t, kind) {
     msg.className = 'msg' + (kind === 'err' ? ' err' : '');
@@ -58,7 +58,7 @@
         var d = x.j;
         $('thumb').src = d.thumbnail || 'assets/logo-192.png';
         $('title').textContent = d.title || 'Video';
-        $('meta').textContent = [d.platform, d.uploader, d.duration].filter(Boolean).join(' · ');
+        $('meta').textContent = [d.platform, d.uploader, d.duration].filter(Boolean).join(', ');
         var q = $('q'); q.innerHTML = '';
         (d.qualities || []).forEach(function (o) {
           var a = document.createElement('a');
@@ -66,7 +66,7 @@
           a.className = audio ? 'aud' : '';
           a.href = SERVER + '/api/download?url=' + encodeURIComponent(u) + '&q=' + encodeURIComponent(o.id);
           a.rel = 'nofollow';
-          a.textContent = (audio ? '♪ ' : '⬇ ') + o.label + ' ';
+          a.textContent = o.label + ' ';
           if (o.size) { var sm = document.createElement('small'); sm.textContent = o.size; a.appendChild(sm); }
           a.onclick = function () { say('Download shuru... lambi video mein server ko file tayyar karne mein thora waqt lagta hai.', 'load'); };
           q.appendChild(a);
