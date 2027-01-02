@@ -424,7 +424,7 @@ def page(p):
 <meta name="twitter:card" content="summary_large_image">
 {verify}{THEME_BOOT}
 <link rel="preload" href="assets/fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/style.css?v=4">{ax}
+<link rel="stylesheet" href="assets/style.css?v=5">{ax}
 <script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>
 </head>
 <body{" class=home" if home else ""}>
