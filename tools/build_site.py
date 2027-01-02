@@ -99,7 +99,7 @@ HERO_GET = f"""<div class="cta" id="cta">
 <a class="btn alt" data-os="windows" href="{DL}{WN}">{ic('pc')}<span>Windows PC<small>{live(WN, 'size', size(WN))}</small></span></a>
 <a class="more" href="extension-guide.html">Chrome / Edge extension</a>
 </div>
-<p class="hint">Free. Version {live('', 'tag', REL_INFO['tag'].lstrip('v'))}, {live('', 'date', dt(REL_INFO['date']))}. Android 7+ aur Windows 10 / 11.</p>"""
+<p class="hint">Free. Android 7+ (version {live('', 'tag', REL_INFO['tag'].lstrip('v'))}), Windows 10 / 11 (version {VER}).</p>"""
 
 def file_row(name, f):
     x = REL_INFO["files"][f]
@@ -152,7 +152,7 @@ PAGES = [
            ("Tor app ke andar", "Band sites aur .onion links, Orbot ke baghair")], "cols")),
    sec("<h2>App mein teen qadam</h2>" + ul([("Share", "Video par Share, phir NexGrab. Ya link copy karein"), ("Quality", "1080p, 720p, 480p ya MP3 chunein"),
            ("Download", "Phone lock ho tab bhi chalta rehta hai")], "cols how", "ol")),
-   sec(f'{fig("pc-main")}<div><h2>PC par IDM jaisa download manager</h2>{ul(F_WINDOWS)}<a class="btn" href="{DL}{WN}">{ic("down")}Windows ke liye</a></div>', "duo"),
+   sec(f'<figure><div class="win">{img("pc-window")}</div><figcaption>{SHOTS["pc-window"][1]}</figcaption></figure><div><h2>PC par IDM jaisa download manager</h2>{ul(F_WINDOWS)}<a class="btn" href="{DL}{WN}">{ic("down")}Windows ke liye</a></div>', "duo"),
    sec(f'<div><h2>Phone par apna player bhi</h2>{ul(F_ANDROID)}<a class="btn" href="{DL}{AK}">{ic("down")}Android ke liye</a></div>{PHONES}', "duo flip"),
    sec(f'<div><h2>Poori list ek saath</h2>{ul(F_BOTH)}</div>{figure3d("slow", "Dabbe ek belt par line mein chal rahe hain")}', "both mid"),
    sec(guides()),
@@ -400,7 +400,7 @@ def page(p):
     ax = '\n<link rel="stylesheet" href="assets/astryx.css?v=4">' if 'class="ax' in p["body"] else ""
     lead = f'<h1>{p["h1"]}</h1>{sub}{p.get("lead", "")}'
     if home:
-        lead = f'<div class="lead">{lead}</div><div class="peek">{img("android-grab", lazy=False)}</div>'
+        lead = f'<div class="lead">{lead}</div><div class="peek">{img("pc-main", lazy=False).replace("<img", '<img class="pc"')}{img("android-grab", lazy=False).replace("<img", '<img class="ph"')}</div>'
     return f"""<!DOCTYPE html>
 <html lang="ur-Latn" data-theme="dark">
 <head>
